@@ -42,12 +42,39 @@
     box-sizing: border-box;
 }
 
+html {
+    /* Stop iOS/Safari from inflating text when the device is rotated to landscape. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
 body {
     background-color: var(--bg-dark);
     color: var(--text-primary);
     font-family: var(--font-main);
     overflow-x: hidden;
+    /* 100vh on mobile is the viewport WITHOUT the browser chrome, so the page gets clipped
+       behind the URL bar. dvh tracks the visible area; the vh line is the fallback. */
     height: 100vh;
+    height: 100dvh;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+}
+
+/* Touch targets should never be smaller than ~44px, per iOS/Android guidance. */
+button,
+input,
+select,
+textarea {
+    font-family: inherit;
+}
+
+@media (hover: none) {
+    .btn,
+    .password-toggle-btn,
+    .menu-item {
+        min-height: 44px;
+    }
 }
 
 /* Custom Scrollbar */
@@ -80,12 +107,17 @@ body {
 /* ================= COMPONENT: TOASTS ================= */
 .toast-container {
     position: fixed;
-    top: 20px;
-    right: 20px;
+    top: max(20px, env(safe-area-inset-top));
+    right: max(20px, env(safe-area-inset-right));
     z-index: 1100;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    /* Toasts sit above everything; they must never swallow taps on the content behind them. */
+    pointer-events: none;
+}
+.toast-container > * {
+    pointer-events: auto;
 }
 .toast {
     background: rgba(15, 23, 42, 0.9);
@@ -114,7 +146,9 @@ body {
     font-size: 14px;
     line-height: 1.4;
     color: var(--text-primary);
-    word-break: break-all;
+    /* break-all splits ordinary words mid-letter; anywhere only breaks when a token really
+       cannot fit (a long URL or email). */
+    overflow-wrap: anywhere;
 }
 
 /* ================= COMPONENT: BUTTONS ================= */
@@ -128,7 +162,7 @@ body {
     font-weight: 600;
     font-size: 14px;
     cursor: pointer;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
     border: none;
     outline: none;
     gap: 8px;
@@ -181,7 +215,9 @@ body {
 #app {
     display: flex;
     height: 100vh;
-    width: 100vw;
+    height: 100dvh;
+    /* 100vw includes the desktop scrollbar gutter, which causes a horizontal scrollbar. */
+    width: 100%;
     position: relative;
 }
 .view {
@@ -196,9 +232,17 @@ body {
 /* ================= AUTH VIEW STYLING ================= */
 #auth-view {
     background: radial-gradient(circle at 50% 50%, #111b2e 0%, #060910 100%);
-    align-items: center;
+    /* flex-start + auto margins on the card keeps it centred when it fits and lets it scroll
+       when it does not — `align-items: center` alone clips the top of an overflowing card. */
+    align-items: flex-start;
     justify-content: center;
-    padding: 20px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding:
+        max(20px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
 }
 .auth-card {
     background: var(--bg-card);
@@ -207,6 +251,7 @@ body {
     padding: 32px 28px;
     width: 100%;
     max-width: 440px;
+    margin: auto;
     box-shadow: var(--shadow-lg);
     backdrop-filter: blur(20px);
 }
@@ -221,9 +266,56 @@ body {
     width: 100%;
     justify-content: center;
 }
-#google-signin-btn-container {
-    margin-bottom: 10px;
+/* Google sign-in slot. min-height reserves the button's space so the card does not jump
+   when the asynchronously-loaded Google button replaces the placeholder. */
+.google-btn-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    margin-bottom: 4px;
 }
+.google-btn-container .google-real-btn {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    /* Google renders a fixed-width iframe; keep it from overflowing narrow phones. */
+    max-width: 100%;
+    overflow: hidden;
+}
+.google-btn-container iframe {
+    max-width: 100% !important;
+}
+.google-btn[disabled] {
+    opacity: 0.6;
+    cursor: progress;
+}
+.google-btn[disabled]:hover {
+    transform: none;
+    background: white;
+}
+/* Exchanging the Google credential with our API. Google's button is an iframe we cannot restyle,
+   so the whole slot is dimmed and made non-interactive while the request is in flight. */
+.google-btn-container.is-busy {
+    position: relative;
+    opacity: 0.55;
+    pointer-events: none;
+}
+.google-btn-container.is-busy::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    border: 2px solid var(--text-primary);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: btn-spin 0.65s linear infinite;
+}
+
 #manual-login-form,
 #manual-signup-form {
     display: flex;
@@ -233,6 +325,82 @@ body {
 #manual-login-form .btn,
 #manual-signup-form .btn {
     margin-top: 4px;
+}
+
+/* Password field + reveal toggle (previously inline styles on every instance). */
+.password-container {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+/* The #manual-*-form selectors set `padding` as a shorthand, which outranks a bare
+   `.password-container input` rule — so match their specificity to reserve room for the toggle. */
+#manual-login-form .password-container input,
+#manual-signup-form .password-container input,
+.password-container input {
+    width: 100%;
+    padding-right: 44px;
+}
+.password-toggle-btn {
+    position: absolute;
+    right: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 16px;
+    border-radius: 8px;
+    line-height: 1;
+}
+.password-toggle-btn:focus-visible {
+    outline: 2px solid var(--theme-primary);
+    outline-offset: 2px;
+}
+
+.auth-toggle-link {
+    margin-top: 15px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-secondary);
+}
+.auth-toggle-link a {
+    color: var(--theme-primary);
+    text-decoration: none;
+    font-weight: 600;
+    /* Enlarge the tap target without moving the text. */
+    padding: 6px 4px;
+    display: inline-block;
+}
+
+/* ================= BUTTON LOADING STATE ================= */
+.btn:disabled,
+.btn.is-loading {
+    cursor: not-allowed;
+    opacity: 0.75;
+}
+.btn:disabled:hover,
+.btn.is-loading:hover {
+    transform: none;
+}
+.btn-spinner {
+    width: 15px;
+    height: 15px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: btn-spin 0.65s linear infinite;
+    flex-shrink: 0;
+}
+@keyframes btn-spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .btn-spinner {
+        animation-duration: 2s;
+    }
 }
 .sidebar-role-toggle-wrapper {
     padding: 12px 16px 8px !important;
@@ -258,9 +426,19 @@ body {
     font-weight: 800;
     letter-spacing: -0.5px;
     margin-bottom: 6px;
+    /* Gradient text. The plain `color` is the fallback for engines that support neither
+       property — without it the heading renders as invisible text. */
+    color: #ffffff;
     background: linear-gradient(to right, #ffffff, #94a3b8);
     -webkit-background-clip: text;
+    background-clip: text;
     -webkit-text-fill-color: transparent;
+}
+@supports not ((background-clip: text) or (-webkit-background-clip: text)) {
+    .auth-brand h1 {
+        background: none;
+        -webkit-text-fill-color: currentColor;
+    }
 }
 .auth-brand p {
     font-size: 14px;
@@ -315,7 +493,7 @@ body {
     padding: 10px 14px;
     color: var(--text-primary);
     font-family: var(--font-main);
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
 }
 #manual-login-form input:focus, #manual-signup-form input:focus {
     border-color: var(--theme-primary);
@@ -374,6 +552,8 @@ input[type="text"],
 input[type="tel"],
 input[type="number"],
 input[type="email"],
+input[type="password"],
+input[type="date"],
 select,
 textarea {
     width: 100%;
@@ -385,7 +565,7 @@ textarea {
     font-family: var(--font-main);
     font-size: 14px;
     outline: none;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
 }
 input:focus, select:focus, textarea:focus {
     border-color: var(--theme-primary);
@@ -398,36 +578,65 @@ input:disabled, textarea:disabled {
 }
 .otp-input-field {
     text-align: center;
+    /* letter-spacing adds a trailing gap after the last character, which visually shifts the
+       text off-centre; the matching left padding compensates. */
     font-size: 24px;
     letter-spacing: 12px;
     font-weight: 700;
-    padding-left: 24px;
+    padding-left: 28px;
 }
 .resend-text {
-    font-size: 12px;
+    font-size: 13px;
     color: var(--text-muted);
     text-align: center;
     margin-top: 10px;
     margin-bottom: 10px;
 }
-.resend-text span {
+#resend-link {
     color: var(--theme-primary);
     cursor: pointer;
+    font-weight: 600;
+    padding: 6px 4px;
+    display: inline-block;
+    border-radius: 6px;
+}
+#resend-link:focus-visible {
+    outline: 2px solid var(--theme-primary);
+    outline-offset: 2px;
+}
+/* Cooldown state: the countdown is ticking, so the link must not read as tappable. */
+#resend-link.is-waiting {
+    color: var(--text-muted);
+    cursor: default;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+}
+#change-phone-btn {
+    width: 100%;
+    margin-top: 8px;
+    font-size: 13px;
 }
 
 /* ================= MODAL DIALOGS ================= */
 .modal {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
     background: rgba(5, 7, 12, 0.8);
     backdrop-filter: blur(8px);
     z-index: 1050;
     display: none;
     align-items: center;
     justify-content: center;
+    /* A tall modal on a short screen must scroll rather than overflow off-screen. */
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding:
+        max(16px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
 }
 .modal.active {
     display: flex;
@@ -439,9 +648,15 @@ input:disabled, textarea:disabled {
     padding: 30px;
     width: 100%;
     max-width: 400px;
+    margin: auto;
     box-shadow: var(--shadow-lg);
     position: relative;
     animation: modalSlide 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+    .modal-content {
+        animation: none;
+    }
 }
 @keyframes modalSlide {
     from { transform: translateY(20px); opacity: 0; }
@@ -472,7 +687,7 @@ input:disabled, textarea:disabled {
     border: 1px solid var(--border-color);
     border-radius: 12px;
     cursor: pointer;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
 }
 .google-account-item:hover {
     background: rgba(255, 255, 255, 0.05);
@@ -507,20 +722,32 @@ input:disabled, textarea:disabled {
     display: flex;
     flex-direction: column;
     height: 100vh;
+    height: 100dvh;
     position: relative;
     z-index: 100;
     flex-shrink: 0;
+    /* Keep the last menu item clear of the iPhone home indicator. */
+    padding-bottom: env(safe-area-inset-bottom);
 }
 .sidebar-brand {
     padding: 24px;
+    padding-top: max(24px, env(safe-area-inset-top));
     display: flex;
     align-items: center;
     gap: 12px;
     font-size: 20px;
     font-weight: 800;
+    color: var(--theme-primary);
     background: var(--theme-gradient);
     -webkit-background-clip: text;
+    background-clip: text;
     -webkit-text-fill-color: transparent;
+}
+@supports not ((background-clip: text) or (-webkit-background-clip: text)) {
+    .sidebar-brand {
+        background: none;
+        -webkit-text-fill-color: currentColor;
+    }
 }
 .sidebar-brand svg {
     width: 24px;
@@ -582,7 +809,7 @@ input:disabled, textarea:disabled {
     font-size: 14px;
     font-weight: 500;
     border-radius: 10px;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
 }
 .menu-item svg {
     width: 20px;
@@ -653,17 +880,24 @@ input:disabled, textarea:disabled {
 /* Content Area */
 .content-area {
     flex-grow: 1;
+    /* min-width:0 stops a wide child (table, chat bubble, long job title) from forcing the whole
+       flex row wider than the screen, which is what produces horizontal scroll on phones. */
+    min-width: 0;
     height: 100vh;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
     overflow-x: hidden;
 }
 .main-header {
     padding: 20px 40px;
+    padding-top: max(20px, env(safe-area-inset-top));
+    padding-right: max(40px, env(safe-area-inset-right));
     border-bottom: 1px solid var(--border-color);
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     flex-shrink: 0;
 }
 .main-header h2 {
@@ -708,8 +942,13 @@ input:disabled, textarea:disabled {
 .subview {
     display: none;
     flex-grow: 1;
+    min-width: 0;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     padding: 30px 40px;
+    padding-bottom: max(30px, env(safe-area-inset-bottom));
+    padding-right: max(40px, env(safe-area-inset-right));
+    padding-left: max(40px, env(safe-area-inset-left));
 }
 .subview.active {
     display: block;
@@ -778,7 +1017,7 @@ input:disabled, textarea:disabled {
     align-items: center;
     min-width: 100px;
     cursor: pointer;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
     gap: 8px;
 }
 .category-card:hover {
@@ -839,7 +1078,7 @@ input:disabled, textarea:disabled {
     flex-direction: column;
     gap: 16px;
     cursor: pointer;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
     backdrop-filter: blur(12px);
 }
 .job-card:hover {
@@ -924,8 +1163,8 @@ input:disabled, textarea:disabled {
     position: fixed;
     top: 0;
     right: 0;
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    height: 100dvh;
     z-index: 1080;
     visibility: hidden;
     transition: visibility var(--transition-speed) ease;
@@ -951,9 +1190,10 @@ input:disabled, textarea:disabled {
     position: absolute;
     top: 0;
     right: -480px;
-    width: 480px;
+    width: min(480px, 100%);
     height: 100%;
     background: #0f1624;
+    padding-bottom: env(safe-area-inset-bottom);
     border-left: 1px solid var(--border-color);
     box-shadow: var(--shadow-lg);
     display: flex;
@@ -1249,7 +1489,8 @@ input:disabled, textarea:disabled {
     background: var(--bg-card);
     border: 1px solid var(--border-color);
     border-radius: 20px;
-    height: calc(100vh - 140px);
+    height: calc(100dvh - 140px);
+    min-height: 320px;
     overflow: hidden;
     backdrop-filter: blur(12px);
 }
@@ -1282,7 +1523,7 @@ input:disabled, textarea:disabled {
     padding: 16px 20px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.02);
     cursor: pointer;
-    transition: all var(--transition-speed) ease;
+    transition: background-color var(--transition-speed) ease, border-color var(--transition-speed) ease, color var(--transition-speed) ease, box-shadow var(--transition-speed) ease, transform var(--transition-speed) ease;
 }
 .chat-item:hover {
     background: rgba(255, 255, 255, 0.02);
@@ -1540,10 +1781,9 @@ input:disabled, textarea:disabled {
 /* Mobile Sidebar Backdrop Overlay */
 .sidebar-backdrop {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
     background: rgba(5, 7, 12, 0.6);
     backdrop-filter: blur(4px);
     z-index: 999;
@@ -1563,26 +1803,33 @@ input:disabled, textarea:disabled {
     
     .sidebar {
         position: fixed !important;
-        left: -280px;
+        left: 0;
         top: 0;
         bottom: 0;
         z-index: 1000 !important;
-        transition: left var(--transition-speed) cubic-bezier(0.16, 1, 0.3, 1) !important;
-        height: 100vh !important;
+        /* translateX(-100%) is relative to the sidebar's OWN width, so it hides completely at
+           any width. The old `left: -280px` left a sliver showing once the width was clamped
+           on narrow phones, and animating `left` also forces a layout on every frame. */
+        transform: translateX(-100%);
+        transition: transform var(--transition-speed) cubic-bezier(0.16, 1, 0.3, 1) !important;
+        height: 100dvh !important;
+        overflow-y: auto;
         background: rgba(11, 17, 28, 0.98) !important;
         backdrop-filter: blur(20px);
     }
-    
+
     .sidebar.active {
-        left: 0 !important;
+        transform: translateX(0);
     }
-    
+
     .main-header {
         padding: 15px 20px !important;
+        padding-top: max(15px, env(safe-area-inset-top)) !important;
     }
-    
+
     .subview {
         padding: 20px !important;
+        padding-bottom: max(20px, env(safe-area-inset-bottom)) !important;
     }
     
     .drawer-content {
@@ -1636,6 +1883,63 @@ input:disabled, textarea:disabled {
     }
 }
 
+/* ================= TABLETS (iPad, Android tablets) ================= */
+@media (max-width: 900px) {
+    .sidebar {
+        width: min(280px, 82vw) !important;
+    }
+
+    .modal-content {
+        width: 94% !important;
+        max-height: 88dvh;
+        overflow-y: auto;
+    }
+
+    .drawer-content {
+        max-height: 100dvh;
+        overflow-y: auto;
+    }
+}
+
+/* ================= PHONES ================= */
+@media (max-width: 600px) {
+    .auth-card {
+        padding: 24px 18px;
+        border-radius: 20px;
+    }
+
+    /* iOS Safari zooms the whole page whenever a focused input's font-size is below 16px.
+       Bumping every text control to 16px on small screens keeps the layout put. */
+    input[type="text"],
+    input[type="tel"],
+    input[type="number"],
+    input[type="email"],
+    input[type="password"],
+    input[type="date"],
+    select,
+    textarea,
+    #manual-login-form input,
+    #manual-signup-form input {
+        font-size: 16px;
+    }
+
+    .otp-input-field {
+        font-size: 22px;
+        letter-spacing: 9px;
+        padding-left: 21px;
+    }
+
+    .toast-container {
+        left: 12px;
+        right: 12px;
+        width: auto;
+    }
+
+    .toast {
+        max-width: 100%;
+    }
+}
+
 @media (max-width: 480px) {
     .auth-card {
         padding: 22px 14px !important;
@@ -1655,6 +1959,71 @@ input:disabled, textarea:disabled {
     }
 
     .btn {
-        padding: 10px 14px !important;
+        padding: 12px 14px !important;
+    }
+}
+
+/* ================= SMALL / OLDER PHONES (iPhone SE, Galaxy A0x) ================= */
+@media (max-width: 380px) {
+    .auth-brand h1 {
+        font-size: 24px;
+    }
+
+    .auth-brand p {
+        font-size: 13px;
+    }
+
+    .logo-icon {
+        width: 52px;
+        height: 52px;
+        margin-bottom: 12px;
+    }
+
+    .otp-input-field {
+        font-size: 19px;
+        letter-spacing: 6px;
+        padding-left: 20px;
+    }
+
+    .auth-divider {
+        margin: 14px 0;
+    }
+}
+
+/* ================= LANDSCAPE PHONES ================= */
+/* A phone held sideways has ~350px of height; the auth card must scroll, not be clipped. */
+@media (max-height: 520px) and (orientation: landscape) {
+    #auth-view {
+        align-items: flex-start;
+    }
+
+    .auth-card {
+        margin: 0 auto;
+        padding: 18px 20px;
+    }
+
+    .auth-brand {
+        margin-bottom: 12px;
+    }
+
+    .logo-icon {
+        width: 44px;
+        height: 44px;
+        margin-bottom: 8px;
+    }
+
+    .auth-brand h1 {
+        font-size: 22px;
+    }
+
+    .auth-brand p {
+        display: none;
+    }
+}
+
+/* ================= LARGE DESKTOP / MAC ================= */
+@media (min-width: 1600px) {
+    .auth-card {
+        max-width: 480px;
     }
 }

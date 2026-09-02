@@ -6,8 +6,8 @@ const GOOGLE_CLIENT_ID = "629331608437-obqki643lgm3188nf98e62a3khpqhfap.apps.goo
 
 // Global App State
 let currentUser = null;
+let authToken = null;
 let currentRole = "employee"; // "employee" or "employer"
-const DEMO_EMAILS = new Set(["logeshkumar@example.com", "logesh kumar", "gust@example.com"]);
 let activeCategory = "all";
 let searchFilter = "";
 let locationFilter = "";
@@ -25,19 +25,20 @@ const elements = {
     authView: document.getElementById("auth-view"),
     mainView: document.getElementById("main-view"),
     googleSignInBtn: document.getElementById("google-signin-btn"),
-    googleAccountsModal: document.getElementById("google-accounts-modal"),
-    closeGoogleModal: document.getElementById("close-google-modal"),
-    googleAccountItems: document.querySelectorAll(".google-account-item"),
+    googleSignInBtnLabel: document.getElementById("google-signin-btn-label"),
+    googleSignInBtnContainer: document.getElementById("google-signin-btn-container"),
     otpPanel: document.getElementById("otp-panel"),
     googleLoginPanel: document.getElementById("google-login-panel"),
-    
+
     // OTP DOM
+    phoneInputGroup: document.getElementById("phone-input-group"),
     phoneNumberInput: document.getElementById("phone-number"),
     sendOtpBtn: document.getElementById("send-otp-btn"),
     otpVerifyGroup: document.getElementById("otp-verify-group"),
     otpCodeInput: document.getElementById("otp-code"),
     verifyOtpBtn: document.getElementById("verify-otp-btn"),
     resendLink: document.getElementById("resend-link"),
+    changePhoneBtn: document.getElementById("change-phone-btn"),
     
     // Sidebar
     sidebarUserAvatar: document.getElementById("sidebar-user-avatar"),
@@ -201,7 +202,82 @@ const elements = {
     viewProfileRating: document.getElementById("view-profile-rating")
 };
 
-let currentOtpCode = "";
+// ================= OTP RESEND COUNTDOWN =================
+// The countdown is driven by an absolute deadline rather than by decrementing a counter, so it
+// stays correct when the tab is backgrounded (browsers throttle timers to once per minute) and
+// it can be resumed after a page reload from the persisted deadline.
+const OTP_RESEND_SECONDS = 30;
+const OTP_DEADLINE_KEY = "otpResendDeadline";
+let resendOtpInterval = null;
+
+function renderResendLink() {
+    const link = elements.resendLink;
+    if (!link) return false;
+
+    const deadline = Number(sessionStorage.getItem(OTP_DEADLINE_KEY) || 0);
+    const remaining = Math.ceil((deadline - Date.now()) / 1000);
+
+    if (remaining > 0) {
+        link.textContent = `Resend in ${remaining}s`;
+        link.classList.add("is-waiting");
+        link.setAttribute("aria-disabled", "true");
+        return true;
+    }
+
+    link.textContent = "Resend OTP";
+    link.classList.remove("is-waiting");
+    link.removeAttribute("aria-disabled");
+    sessionStorage.removeItem(OTP_DEADLINE_KEY);
+    return false;
+}
+
+function tickResendTimer() {
+    if (!renderResendLink()) {
+        clearInterval(resendOtpInterval);
+        resendOtpInterval = null;
+    }
+}
+
+function startResendOtpTimer(seconds = OTP_RESEND_SECONDS) {
+    sessionStorage.setItem(OTP_DEADLINE_KEY, String(Date.now() + seconds * 1000));
+    resumeResendOtpTimer();
+}
+
+function resumeResendOtpTimer() {
+    if (resendOtpInterval) clearInterval(resendOtpInterval);
+    if (renderResendLink()) {
+        resendOtpInterval = setInterval(tickResendTimer, 500);
+    }
+}
+
+function isResendOnCooldown() {
+    return Number(sessionStorage.getItem(OTP_DEADLINE_KEY) || 0) > Date.now();
+}
+
+// A backgrounded tab may have skipped ticks; re-sync as soon as it becomes visible again.
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && resendOtpInterval) tickResendTimer();
+});
+
+// ================= BUTTON LOADING STATE =================
+// Gives every network-backed button instant visual feedback, so a slow (cold-start) API call
+// no longer looks like a dead UI, and double-submits are impossible.
+function setButtonLoading(btn, isLoading, loadingText) {
+    if (!btn) return;
+    if (isLoading) {
+        if (btn.dataset.idleHtml === undefined) btn.dataset.idleHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add("is-loading");
+        btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span>${loadingText || "Please wait…"}`;
+    } else {
+        btn.disabled = false;
+        btn.classList.remove("is-loading");
+        if (btn.dataset.idleHtml !== undefined) {
+            btn.innerHTML = btn.dataset.idleHtml;
+            delete btn.dataset.idleHtml;
+        }
+    }
+}
 
 // ================= TOAST / NOTIFICATION UTILS =================
 function showToast(title, body, duration = 6000) {
@@ -224,56 +300,148 @@ function showToast(title, body, duration = 6000) {
 }
 
 // ================= BASE API REQUEST HELPER =================
+const API_TIMEOUT_MS = 25000;
+
 async function apiFetch(endpoint, options = {}) {
     const headers = {
         "Content-Type": "application/json",
         ...(options.headers || {})
     };
-    
-    if (currentUser && currentUser.id) {
-        headers["X-User-ID"] = currentUser.id;
+
+    if (authToken) {
+        headers["Authorization"] = `Bearer ${authToken}`;
     }
-    
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-        ...options,
-        headers
-    });
-    
+
+    // Without a timeout a hung request leaves the button spinning forever.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || API_TIMEOUT_MS);
+
+    let response;
+    try {
+        response = await fetch(`${API_BASE}${endpoint}`, {
+            ...options,
+            headers,
+            signal: controller.signal
+        });
+    } catch (err) {
+        if (err.name === "AbortError") {
+            throw new Error("The server took too long to respond. Please try again.");
+        }
+        throw new Error("Could not reach the server. Check your connection and try again.");
+    } finally {
+        clearTimeout(timeoutId);
+    }
+
     if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
+        if (response.status === 401 && authToken) {
+            performLogout();
+        }
         throw new Error(errData.detail || "API request failed");
     }
-    
+
     return response.json();
 }
 
+// The API runs on Lambda, so the first request of a session pays a cold start (plus a CORS
+// preflight and a TLS handshake). Firing a cheap request as soon as the page loads moves that
+// cost off the user's first real action — which is what made "Create one" and signup feel slow.
+function warmUpBackend() {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 10000);
+    fetch(`${API_BASE}/api/health`, {
+        method: "GET",
+        signal: controller.signal,
+        cache: "no-store"
+    }).catch(() => { /* warm-up is best effort; failures are irrelevant */ });
+}
+
+// ================= AUTH PANEL SWITCHING =================
+// Single place that decides which auth panel is on screen. Every panel is a sibling .auth-panel,
+// so activating one always deactivates the others — no more login form bleeding into the OTP step.
+function showAuthPanel(name) {
+    document.querySelectorAll("#auth-view .auth-panel").forEach(panel => {
+        panel.classList.toggle("active", panel.id === name);
+    });
+    elements.authView.scrollTop = 0;
+}
+
+// After sign-in/sign-up, route the user to the OTP step or straight into the app.
+function routeAfterAuth(token, user) {
+    authToken = token;
+    currentUser = user;
+    localStorage.setItem("authToken", token);
+    localStorage.setItem("currentUser", JSON.stringify(user));
+    if (user.phone_verified) {
+        enterMainInterface();
+    } else {
+        showAuthPanel("otp-panel");
+    }
+}
+
+// Clears the session (client-side + storage) and drops the user back on the auth view.
+// Shared by the logout button and the automatic 401 handler in apiFetch.
+function performLogout() {
+    localStorage.removeItem("authToken");
+    localStorage.removeItem("currentUser");
+    sessionStorage.removeItem("otpPendingPhone");
+    sessionStorage.removeItem(OTP_DEADLINE_KEY);
+    authToken = null;
+    currentUser = null;
+
+    if (elements.mainView) elements.mainView.classList.remove("active");
+    if (elements.authView) elements.authView.classList.add("active");
+    showAuthPanel("google-login-panel");
+
+    if (elements.otpVerifyGroup) elements.otpVerifyGroup.classList.add("hidden");
+    if (elements.sendOtpBtn) elements.sendOtpBtn.classList.remove("hidden");
+    if (elements.phoneNumberInput) elements.phoneNumberInput.value = "";
+    if (elements.otpCodeInput) elements.otpCodeInput.value = "";
+    if (elements.loginEmail) elements.loginEmail.value = "";
+    if (elements.loginPassword) elements.loginPassword.value = "";
+    if (elements.signupName) elements.signupName.value = "";
+    if (elements.signupEmail) elements.signupEmail.value = "";
+    if (elements.signupPassword) elements.signupPassword.value = "";
+}
+
 // ================= INITIALIZATION =================
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     setupEventListeners();
     applyThemeVariables();
-    
-    // Auto-restore login session from localStorage
-    const savedUser = localStorage.getItem("currentUser");
-    if (savedUser) {
+    warmUpBackend();
+
+    // Auto-restore login session: the token is only trusted after the backend confirms it's
+    // still valid (a stale/expired token in localStorage must not grant access).
+    const savedToken = localStorage.getItem("authToken");
+    if (savedToken) {
+        authToken = savedToken;
         try {
-            const parsedUser = JSON.parse(savedUser);
-            if (parsedUser && parsedUser.email && !DEMO_EMAILS.has(parsedUser.email.toLowerCase()) && !DEMO_EMAILS.has((parsedUser.name || "").toLowerCase())) {
-                currentUser = parsedUser;
-                if (!currentUser.phone_verified) {
-                    elements.googleLoginPanel.classList.remove("active");
-                    elements.otpPanel.classList.add("active");
-                } else {
-                    enterMainInterface();
-                }
+            const user = await apiFetch("/api/profile/me");
+            currentUser = user;
+            localStorage.setItem("currentUser", JSON.stringify(user));
+            if (!currentUser.phone_verified) {
+                showAuthPanel("otp-panel");
+                restoreOtpPanelState();
             } else {
-                localStorage.removeItem("currentUser");
-                currentUser = null;
+                enterMainInterface();
             }
         } catch (e) {
-            localStorage.removeItem("currentUser");
+            performLogout();
         }
     }
 });
+
+// If the page is reloaded mid-verification, put the OTP entry step back and resume the countdown
+// from its stored deadline instead of dropping the user back to a blank phone field.
+function restoreOtpPanelState() {
+    const pendingPhone = sessionStorage.getItem("otpPendingPhone");
+    if (!pendingPhone) return;
+
+    elements.phoneNumberInput.value = pendingPhone;
+    elements.sendOtpBtn.classList.add("hidden");
+    elements.otpVerifyGroup.classList.remove("hidden");
+    resumeResendOtpTimer();
+}
 
 // ================= THEME MANAGER =================
 function applyThemeVariables() {
@@ -299,26 +467,132 @@ function applyThemeVariables() {
     }
 }
 
-// ================= GOOGLE SIGN IN & OTP SIMULATION =================
+// ================= GOOGLE SIGN IN =================
+// Once the real Google button is rendered, the placeholder button is gone, so the busy state has
+// to live on the container that holds Google's own (uncontrollable) iframe button.
+function setGoogleBusy(busy) {
+    const container = elements.googleSignInBtnContainer;
+    if (!container) return;
+    container.classList.toggle("is-busy", busy);
+    container.setAttribute("aria-busy", busy ? "true" : "false");
+}
+
 async function handleGoogleCredentialResponse(response) {
+    setGoogleBusy(true);
     try {
-        const user = await apiFetch("/api/auth/google", {
+        const { token, user } = await apiFetch("/api/auth/google", {
             method: "POST",
             body: JSON.stringify({ credential: response.credential })
         });
-        
-        currentUser = user;
-        localStorage.setItem("currentUser", JSON.stringify(user));
+
         showToast("Google Sign-In Successful", `Welcome, ${user.name}!`);
-        
-        if (!user.phone_verified) {
-            elements.googleLoginPanel.classList.remove("active");
-            elements.otpPanel.classList.add("active");
-        } else {
-            enterMainInterface();
-        }
+        routeAfterAuth(token, user);
     } catch (err) {
         showToast("Google Sign-In Failed", err.message);
+    } finally {
+        setGoogleBusy(false);
+    }
+}
+
+// Resolves true once the Google Identity Services SDK has actually executed.
+// The SDK <script> is async, so on a cold cache it is usually still in flight when DOMContentLoaded
+// fires. The old code tested `typeof google` once at that moment and, finding nothing, permanently
+// wired up a dead placeholder button — which is why Google sign-in only worked after a reload
+// (the second load served the SDK from cache, fast enough to win the race).
+function whenGoogleReady(timeoutMs = 10000) {
+    return new Promise(resolve => {
+        if (window.google && window.google.accounts && window.google.accounts.id) {
+            resolve(true);
+            return;
+        }
+
+        const state = window.__gsiState__;
+        if (state && state.failed) {
+            resolve(false);
+            return;
+        }
+
+        let settled = false;
+        const finish = ok => {
+            if (settled) return;
+            settled = true;
+            clearInterval(poll);
+            clearTimeout(giveUp);
+            resolve(ok && !!(window.google && window.google.accounts && window.google.accounts.id));
+        };
+
+        // Primary signal: the onload/onerror hooks installed in index.html.
+        if (state) state.waiters.push(finish);
+
+        // Fallbacks, in case the SDK was already loading before those hooks ran, or an
+        // extension/ad-blocker swallows the load event.
+        const poll = setInterval(() => {
+            if (window.google && window.google.accounts && window.google.accounts.id) finish(true);
+        }, 100);
+        const giveUp = setTimeout(() => finish(false), timeoutMs);
+    });
+}
+
+async function initGoogleSignIn() {
+    const placeholder = elements.googleSignInBtn;
+    const container = elements.googleSignInBtnContainer;
+    const label = elements.googleSignInBtnLabel;
+    if (!placeholder || !container) return;
+
+    const configured = GOOGLE_CLIENT_ID &&
+        GOOGLE_CLIENT_ID !== "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com";
+
+    if (!configured) {
+        if (label) label.textContent = "Google Sign-In unavailable";
+        return;
+    }
+
+    const ready = await whenGoogleReady();
+
+    if (!ready) {
+        // SDK never arrived (offline, blocked, or third-party scripts disabled).
+        // Leave a truthful, actionable message instead of a button that does nothing.
+        if (label) label.textContent = "Google Sign-In unavailable";
+        placeholder.disabled = false;
+        placeholder.addEventListener("click", () => {
+            showToast(
+                "Google Sign-In unavailable",
+                "Google's sign-in service could not be loaded. Please sign in with your email and password, or disable any script blocker and reload."
+            );
+        });
+        return;
+    }
+
+    google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredentialResponse,
+        auto_select: false,
+        cancel_on_tap_outside: true
+    });
+
+    // Render Google's own button into the placeholder's container, then swap the placeholder out.
+    // Google's rendered button is the reliable entry point; id.prompt() (One Tap) silently no-ops
+    // whenever it is in a cooldown or the browser suppresses third-party prompts.
+    const realBtn = document.createElement("div");
+    realBtn.id = "google-real-btn";
+    realBtn.className = "google-real-btn";
+    container.appendChild(realBtn);
+
+    google.accounts.id.renderButton(realBtn, {
+        type: "standard",
+        theme: "filled_black",
+        size: "large",
+        text: "signin_with",
+        shape: "pill",
+        logo_alignment: "left",
+        width: Math.min(360, Math.max(200, Math.floor(container.clientWidth || 320)))
+    });
+
+    placeholder.remove();
+
+    // One Tap is an optional convenience on top of the button, never the only way in.
+    if (!currentUser) {
+        try { google.accounts.id.prompt(); } catch (e) { /* One Tap is best effort */ }
     }
 }
 
@@ -360,58 +634,32 @@ function resizeAndCompressImage(file, maxWidth, maxHeight, quality, callback) {
 
 function setupEventListeners() {
     document.querySelectorAll(".password-toggle-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-            const targetId = btn.getAttribute("data-target");
-            const input = document.getElementById(targetId);
-            if (input.type === "password") {
-                input.type = "text";
-                btn.textContent = "🙈";
-            } else {
-                input.type = "password";
-                btn.textContent = "👁️";
+        const toggle = () => {
+            const input = document.getElementById(btn.getAttribute("data-target"));
+            const reveal = input.type === "password";
+            input.type = reveal ? "text" : "password";
+            btn.textContent = reveal ? "🙈" : "👁️";
+            btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+        };
+        btn.addEventListener("click", toggle);
+        btn.addEventListener("keydown", e => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                toggle();
             }
         });
     });
 
-    if (typeof google !== 'undefined' && GOOGLE_CLIENT_ID && GOOGLE_CLIENT_ID !== "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com") {
-        google.accounts.id.initialize({
-            client_id: GOOGLE_CLIENT_ID,
-            callback: handleGoogleCredentialResponse
-        });
-
-        window.addEventListener("load", () => {
-            if (!currentUser) {
-                google.accounts.id.prompt();
-            }
-        });
-
-        elements.googleSignInBtn.addEventListener("click", () => {
-            if (!currentUser) {
-                google.accounts.id.prompt();
-            }
-        });
-
-        const btnContainer = document.getElementById("google-login-panel");
-        const realBtn = document.createElement("div");
-        realBtn.id = "google-real-btn";
-        realBtn.style.marginTop = "15px";
-        realBtn.style.display = "flex";
-        realBtn.style.justifyContent = "center";
-        btnContainer.appendChild(realBtn);
-
-        google.accounts.id.renderButton(realBtn, { theme: "outline", size: "large", width: 280 });
-        elements.googleSignInBtn.style.display = "none";
-    } else if (elements.googleSignInBtn) {
-        elements.googleSignInBtn.addEventListener("click", () => {
-            showToast("Google Sign-In", "Use the Google prompt or sign in with email and password.");
-        });
-    }
+    // Kicked off without awaiting: it resolves whenever the Google SDK finishes loading, and must
+    // not hold up wiring the rest of the page's listeners.
+    initGoogleSignIn();
 
     if (elements.showSignupBtn) {
         elements.showSignupBtn.addEventListener("click", (e) => {
             e.preventDefault();
             elements.manualLoginForm.classList.add("hidden");
             elements.manualSignupForm.classList.remove("hidden");
+            elements.signupName.focus({ preventScroll: true });
         });
     }
 
@@ -420,6 +668,29 @@ function setupEventListeners() {
             e.preventDefault();
             elements.manualSignupForm.classList.add("hidden");
             elements.manualLoginForm.classList.remove("hidden");
+            elements.loginEmail.focus({ preventScroll: true });
+        });
+    }
+
+    // Enter should submit the auth forms rather than doing nothing.
+    [elements.loginEmail, elements.loginPassword].forEach(input => {
+        if (input) input.addEventListener("keydown", e => {
+            if (e.key === "Enter") elements.manualLoginBtn.click();
+        });
+    });
+    [elements.signupName, elements.signupEmail, elements.signupPassword].forEach(input => {
+        if (input) input.addEventListener("keydown", e => {
+            if (e.key === "Enter") elements.manualSignupBtn.click();
+        });
+    });
+    if (elements.phoneNumberInput) {
+        elements.phoneNumberInput.addEventListener("keydown", e => {
+            if (e.key === "Enter") elements.sendOtpBtn.click();
+        });
+    }
+    if (elements.otpCodeInput) {
+        elements.otpCodeInput.addEventListener("keydown", e => {
+            if (e.key === "Enter") elements.verifyOtpBtn.click();
         });
     }
 
@@ -433,24 +704,19 @@ function setupEventListeners() {
                 return;
             }
 
+            setButtonLoading(elements.manualLoginBtn, true, "Signing in…");
             try {
-                const user = await apiFetch("/api/auth/login", {
+                const { token, user } = await apiFetch("/api/auth/login", {
                     method: "POST",
                     body: JSON.stringify({ email, password })
                 });
 
-                currentUser = user;
-                localStorage.setItem("currentUser", JSON.stringify(user));
                 showToast("Login Successful", `Welcome, ${user.name}!`);
-
-                if (!user.phone_verified) {
-                    elements.googleLoginPanel.classList.remove("active");
-                    elements.otpPanel.classList.add("active");
-                } else {
-                    enterMainInterface();
-                }
+                routeAfterAuth(token, user);
             } catch (err) {
                 showToast("Login Failed", err.message);
+            } finally {
+                setButtonLoading(elements.manualLoginBtn, false);
             }
         });
     }
@@ -466,84 +732,57 @@ function setupEventListeners() {
                 return;
             }
 
+            setButtonLoading(elements.manualSignupBtn, true, "Creating account…");
             try {
-                const user = await apiFetch("/api/auth/register", {
+                const { token, user } = await apiFetch("/api/auth/register", {
                     method: "POST",
                     body: JSON.stringify({ name, email, password })
                 });
 
-                currentUser = user;
-                localStorage.setItem("currentUser", JSON.stringify(user));
                 showToast("Account Created", `Welcome, ${user.name}! Please verify your phone number.`);
-
-                elements.googleLoginPanel.classList.remove("active");
-                elements.otpPanel.classList.add("active");
+                routeAfterAuth(token, user);
             } catch (err) {
                 showToast("Registration Failed", err.message);
+            } finally {
+                setButtonLoading(elements.manualSignupBtn, false);
             }
         });
     }
 
-    if (elements.closeGoogleModal) {
-        elements.closeGoogleModal.addEventListener("click", () => {
-            elements.googleAccountsModal.classList.remove("active");
-        });
-    }
 
-    if (elements.googleAccountItems.length) {
-        elements.googleAccountItems.forEach(item => {
-            item.addEventListener("click", async () => {
-                const email = item.getAttribute("data-email");
-                const name = item.getAttribute("data-name");
-                const pic = item.getAttribute("data-pic");
+    // Shared by the "Send OTP" button and the "Resend OTP" link.
+    async function requestOtp(triggerBtn, loadingText) {
+        const phone = elements.phoneNumberInput.value.trim();
+        if (!/^\d{10}$/.test(phone)) {
+            showToast("Invalid Input", "Please enter a valid 10-digit mobile number.");
+            return;
+        }
 
-                elements.googleAccountsModal.classList.remove("active");
-
-                try {
-                    const user = await apiFetch("/api/auth/google", {
-                        method: "POST",
-                        body: JSON.stringify({ email, name, profile_picture: pic })
-                    });
-
-                    currentUser = user;
-                    localStorage.setItem("currentUser", JSON.stringify(user));
-                    showToast("Google Sign-In Successful", `Welcome, ${user.name}!`);
-
-                    if (!user.phone_verified) {
-                        elements.googleLoginPanel.classList.remove("active");
-                        elements.otpPanel.classList.add("active");
-                    } else {
-                        enterMainInterface();
-                    }
-                } catch (err) {
-                    showToast("Auth Error", err.message);
-                }
+        setButtonLoading(triggerBtn, true, loadingText);
+        try {
+            await apiFetch("/api/auth/otp/send", {
+                method: "POST",
+                body: JSON.stringify({ phone })
             });
-        });
+
+            showToast("OTP Sent", "A 6-digit verification code has been sent to your phone.");
+
+            // Remember the pending phone so a reload can restore this step (see restoreOtpPanelState).
+            sessionStorage.setItem("otpPendingPhone", phone);
+            elements.sendOtpBtn.classList.add("hidden");
+            elements.otpVerifyGroup.classList.remove("hidden");
+            elements.otpCodeInput.focus({ preventScroll: true });
+            startResendOtpTimer();
+        } catch (err) {
+            showToast("OTP Send Failed", err.message);
+        } finally {
+            setButtonLoading(triggerBtn, false);
+        }
     }
 
     if (elements.sendOtpBtn) {
-        elements.sendOtpBtn.addEventListener("click", async () => {
-            const phone = elements.phoneNumberInput.value.trim();
-            if (phone.length !== 10 || isNaN(phone)) {
-                showToast("Invalid Input", "Please enter a valid 10-digit mobile number.");
-                return;
-            }
-
-            try {
-                const response = await apiFetch("/api/auth/otp/send", {
-                    method: "POST",
-                    body: JSON.stringify({ phone })
-                });
-
-                currentOtpCode = response.code || "";
-                showToast("OTP Sent", "A 6-digit verification code has been sent to your phone.");
-
-                elements.sendOtpBtn.classList.add("hidden");
-                elements.otpVerifyGroup.classList.remove("hidden");
-            } catch (err) {
-                showToast("OTP Send Failed", err.message);
-            }
+        elements.sendOtpBtn.addEventListener("click", () => {
+            requestOtp(elements.sendOtpBtn, "Sending OTP…");
         });
     }
 
@@ -557,6 +796,7 @@ function setupEventListeners() {
                 return;
             }
 
+            setButtonLoading(elements.verifyOtpBtn, true, "Verifying…");
             try {
                 const response = await apiFetch("/api/auth/otp/verify", {
                     method: "POST",
@@ -565,17 +805,51 @@ function setupEventListeners() {
 
                 currentUser = response.user;
                 localStorage.setItem("currentUser", JSON.stringify(currentUser));
+                sessionStorage.removeItem("otpPendingPhone");
+                sessionStorage.removeItem(OTP_DEADLINE_KEY);
                 showToast("Phone Verified", "Mobile number verified successfully!");
                 enterMainInterface();
             } catch (err) {
                 showToast("Verification Error", err.message);
+            } finally {
+                setButtonLoading(elements.verifyOtpBtn, false);
             }
         });
     }
 
     if (elements.resendLink) {
-        elements.resendLink.addEventListener("click", () => {
-            elements.sendOtpBtn.click();
+        const resend = async () => {
+            if (isResendOnCooldown()) return;
+            // The link is not a <button>, so it gets its own inline busy state. Marking it
+            // "waiting" also blocks a second tap while the request is in flight.
+            elements.resendLink.textContent = "Sending…";
+            elements.resendLink.classList.add("is-waiting");
+            await requestOtp(null, null);
+            // requestOtp starts the countdown on success; on failure, restore the tappable link.
+            if (!isResendOnCooldown()) renderResendLink();
+        };
+        elements.resendLink.addEventListener("click", resend);
+        elements.resendLink.addEventListener("keydown", e => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                resend();
+            }
+        });
+    }
+
+    // Lets the user correct a mistyped number without reloading the page.
+    if (elements.changePhoneBtn) {
+        elements.changePhoneBtn.addEventListener("click", () => {
+            sessionStorage.removeItem("otpPendingPhone");
+            sessionStorage.removeItem(OTP_DEADLINE_KEY);
+            if (resendOtpInterval) {
+                clearInterval(resendOtpInterval);
+                resendOtpInterval = null;
+            }
+            elements.otpVerifyGroup.classList.add("hidden");
+            elements.sendOtpBtn.classList.remove("hidden");
+            elements.otpCodeInput.value = "";
+            elements.phoneNumberInput.focus({ preventScroll: true });
         });
     }
 
@@ -590,18 +864,7 @@ function setupEventListeners() {
     if (elements.logoutBtn) {
         elements.logoutBtn.addEventListener("click", (e) => {
             e.preventDefault();
-            localStorage.removeItem("currentUser");
-            currentUser = null;
-            elements.mainView.classList.remove("active");
-            elements.authView.classList.add("active");
-            elements.otpPanel.classList.remove("active");
-            elements.googleLoginPanel.classList.add("active");
-
-            elements.loginEmail.value = "";
-            elements.loginPassword.value = "";
-            elements.signupName.value = "";
-            elements.signupEmail.value = "";
-            elements.signupPassword.value = "";
+            performLogout();
             showToast("Signed Out", "You have been successfully signed out.");
         });
     }
@@ -1043,19 +1306,23 @@ function updateProfileDisplay() {
     elements.profileAddress.value = currentUser.address || "";
     elements.profileIsStudent.checked = currentUser.is_student;
     
-    const hasExistingProfileData = !!(currentUser.address || currentUser.education || currentUser.age || currentUser.gender || currentUser.phone || currentUser.college_name || currentUser.is_student);
-    const shouldDisableProfileEditing = hasExistingProfileData;
-    elements.profileName.disabled = shouldDisableProfileEditing;
-    elements.profileAge.disabled = shouldDisableProfileEditing;
-    elements.profileGender.disabled = shouldDisableProfileEditing;
-    elements.profileEducation.disabled = shouldDisableProfileEditing;
-    elements.profileAddress.disabled = shouldDisableProfileEditing;
-    elements.profileIsStudent.disabled = shouldDisableProfileEditing;
-    elements.profileCollege.disabled = shouldDisableProfileEditing;
-    elements.profileIdCardFile.disabled = shouldDisableProfileEditing;
-    elements.profilePicFile.disabled = shouldDisableProfileEditing;
-    elements.profilePhone.disabled = true;
-    elements.profileEmail.disabled = true;
+    // Lock specific fields (name, age, phone, email) once saved to prevent fraud.
+    // Address, qualification, gender, college name, student status, and images remain editable.
+    const hasNameSaved = !!(currentUser.name && currentUser.name.trim().length > 0);
+    const hasAgeSaved = !!(currentUser.age && parseInt(currentUser.age) > 0);
+    
+    elements.profileName.disabled = hasNameSaved;
+    elements.profileAge.disabled = hasAgeSaved;
+    elements.profilePhone.disabled = true; // Always verified via OTP and locked
+    elements.profileEmail.disabled = true; // Always verified via login and locked
+    
+    elements.profileGender.disabled = false;
+    elements.profileEducation.disabled = false;
+    elements.profileAddress.disabled = false;
+    elements.profileIsStudent.disabled = false;
+    elements.profileCollege.disabled = false;
+    elements.profileIdCardFile.disabled = false;
+    elements.profilePicFile.disabled = false;
     
     if (currentUser.is_student) {
         elements.studentInputs.classList.remove("hidden");
