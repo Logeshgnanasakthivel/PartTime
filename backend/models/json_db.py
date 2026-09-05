@@ -2,7 +2,9 @@ import os
 import json
 import uuid
 import threading
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
+
+from backend.models.pagination import encode_cursor, decode_cursor
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
 
@@ -88,6 +90,56 @@ class JSONDatabase:
         with self.lock:
             coll_data = self._get_collection(collection)
             return {doc["id"]: dict(doc) for doc in coll_data if doc.get("id") in id_set}
+
+    def query_by_index(
+        self,
+        collection: str,
+        index_name: str,
+        key_field: str,
+        key_value: Any,
+        sort_field: Optional[str] = None,
+        limit: int = 20,
+        cursor: Optional[str] = None,
+        ascending: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        # index_name is a DynamoDB-only concept - the JSON store just filters the flat
+        # list in memory, but sorts by the same field the real GSI would use as its sort
+        # key so pagination order matches what DynamoDB would return.
+        with self.lock:
+            coll_data = self._get_collection(collection)
+            matches = [dict(doc) for doc in coll_data if doc.get(key_field) == key_value]
+
+        if sort_field:
+            matches.sort(key=lambda d: d.get(sort_field, ""), reverse=not ascending)
+
+        offset = (decode_cursor(cursor) or {}).get("offset", 0)
+        page = matches[offset:offset + limit]
+        next_offset = offset + limit
+        next_cursor = encode_cursor({"offset": next_offset}) if next_offset < len(matches) else None
+        return page, next_cursor
+
+    def scan_page(
+        self,
+        collection: str,
+        filter_query: Optional[Dict[str, Any]] = None,
+        limit: int = 20,
+        cursor: Optional[str] = None,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        with self.lock:
+            coll_data = self._get_collection(collection)
+            if filter_query:
+                matches = [
+                    dict(doc) for doc in coll_data
+                    if all(doc.get(k) == v for k, v in filter_query.items())
+                ]
+            else:
+                matches = [dict(doc) for doc in coll_data]
+
+        offset = (decode_cursor(cursor) or {}).get("offset", 0)
+        page = matches[offset:offset + limit]
+        next_offset = offset + limit
+        next_cursor = encode_cursor({"offset": next_offset}) if next_offset < len(matches) else None
+        return page, next_cursor
 
     def update_one(self, collection: str, query: Dict[str, Any], update_data: Dict[str, Any]) -> bool:
         with self.lock:

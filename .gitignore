@@ -5,3 +5,4 @@ node_modules/
 .serverless/
 data/
 backend.log
+frontend/config.js

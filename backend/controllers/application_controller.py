@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from fastapi import HTTPException
 from backend.models.db import db
 from backend.controllers.profile_controller import ProfileController
@@ -24,8 +25,10 @@ class ApplicationController:
         if job["employer_id"] == current_user["id"]:
             raise HTTPException(status_code=400, detail="You cannot apply to your own job post")
             
-        existing = db.find_one("applications", {"job_id": job_id, "employee_id": current_user["id"]})
-        if existing:
+        existing_apps, _ = db.query_by_index(
+            "applications", "applications-by-job", "job_id", job_id, limit=1000
+        )
+        if any(a["employee_id"] == current_user["id"] for a in existing_apps):
             raise HTTPException(status_code=400, detail="You have already applied to this job")
             
         app_id = db.insert("applications", {
@@ -40,8 +43,11 @@ class ApplicationController:
         return {"message": "Application submitted successfully", "application_id": app_id}
 
     @staticmethod
-    def get_my_applications(current_user: dict) -> list:
-        apps = db.find_all("applications", {"employee_id": current_user["id"]})
+    def get_my_applications(current_user: dict, limit: int = 20, cursor: Optional[str] = None) -> tuple:
+        apps, next_cursor = db.query_by_index(
+            "applications", "applications-by-employee", "employee_id", current_user["id"],
+            sort_field="created_at", limit=limit, cursor=cursor
+        )
 
         jobs = db.find_by_ids("jobs", [app["job_id"] for app in apps])
         employer_ids = {job["employer_id"] for job in jobs.values()}
@@ -61,11 +67,10 @@ class ApplicationController:
                 "job": job,
                 "employer": sanitize_user(employer)
             })
-        results.sort(key=lambda x: x["application"].get("created_at", ""), reverse=True)
-        return results
+        return results, next_cursor
 
     @staticmethod
-    def get_job_requests(job_id: str, current_user: dict) -> list:
+    def get_job_requests(job_id: str, current_user: dict, limit: int = 20, cursor: Optional[str] = None) -> tuple:
         job = db.find_one("jobs", {"id": job_id})
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
@@ -73,7 +78,10 @@ class ApplicationController:
         if job["employer_id"] != current_user["id"]:
             raise HTTPException(status_code=403, detail="You are not authorized to view applications for this job")
 
-        apps = db.find_all("applications", {"job_id": job_id})
+        apps, next_cursor = db.query_by_index(
+            "applications", "applications-by-job", "job_id", job_id,
+            sort_field="employee_id", limit=limit, cursor=cursor
+        )
         employees = db.find_by_ids("users", [app["employee_id"] for app in apps])
 
         results = []
@@ -86,8 +94,9 @@ class ApplicationController:
                 "application": app,
                 "employee": sanitize_user(employee)
             })
-        results.sort(key=lambda x: x["application"].get("created_at", ""), reverse=True)
-        return results
+        # Natural order of the applications-by-job GSI (sorted by employee_id) - stays
+        # consistent across pages, unlike re-sorting by created_at only within each page.
+        return results, next_cursor
 
     @staticmethod
     def update_application_status(app_id: str, status: str, current_user: dict) -> dict:

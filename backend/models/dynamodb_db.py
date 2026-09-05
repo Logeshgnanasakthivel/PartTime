@@ -1,9 +1,11 @@
 import os
 import uuid
 import boto3
-from boto3.dynamodb.conditions import Attr
+from boto3.dynamodb.conditions import Attr, Key
 from decimal import Decimal
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
+
+from backend.models.pagination import encode_cursor, decode_cursor
 
 # AWS DynamoDB Resource Setup
 region = os.getenv("AWS_REGION", "us-east-1")
@@ -101,6 +103,61 @@ class DynamoDBDatabase:
                 request_items = resp.get("UnprocessedKeys") or {}
 
         return found
+
+    def query_by_index(
+        self,
+        collection: str,
+        index_name: str,
+        key_field: str,
+        key_value: Any,
+        sort_field: Optional[str] = None,
+        limit: int = 20,
+        cursor: Optional[str] = None,
+        ascending: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        table = self._get_table(collection)
+        kwargs = {
+            "IndexName": index_name,
+            "KeyConditionExpression": Key(key_field).eq(float_to_decimal(key_value)),
+            "Limit": limit,
+            "ScanIndexForward": ascending,
+        }
+        start_key = decode_cursor(cursor)
+        if start_key:
+            kwargs["ExclusiveStartKey"] = start_key
+
+        resp = table.query(**kwargs)
+        items = [decimal_to_float(item) for item in resp.get("Items", [])]
+        last_key = resp.get("LastEvaluatedKey")
+        next_cursor = encode_cursor(last_key) if last_key else None
+        return items, next_cursor
+
+    def scan_page(
+        self,
+        collection: str,
+        filter_query: Optional[Dict[str, Any]] = None,
+        limit: int = 20,
+        cursor: Optional[str] = None,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        table = self._get_table(collection)
+        kwargs = {"Limit": limit}
+
+        if filter_query:
+            filter_expr = None
+            for key, val in filter_query.items():
+                cond = Attr(key).eq(float_to_decimal(val))
+                filter_expr = cond if filter_expr is None else filter_expr & cond
+            kwargs["FilterExpression"] = filter_expr
+
+        start_key = decode_cursor(cursor)
+        if start_key:
+            kwargs["ExclusiveStartKey"] = start_key
+
+        resp = table.scan(**kwargs)
+        items = [decimal_to_float(item) for item in resp.get("Items", [])]
+        last_key = resp.get("LastEvaluatedKey")
+        next_cursor = encode_cursor(last_key) if last_key else None
+        return items, next_cursor
 
     def update_one(self, collection: str, query: Dict[str, Any], update_data: Dict[str, Any]) -> bool:
         doc = self.find_one(collection, query)

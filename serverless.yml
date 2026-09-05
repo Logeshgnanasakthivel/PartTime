@@ -26,6 +26,7 @@ provider:
   environment:
     JWT_SECRET_KEY: ${env:JWT_SECRET_KEY}
     GOOGLE_CLIENT_ID: ${env:GOOGLE_CLIENT_ID, "629331608437-obqki643lgm3188nf98e62a3khpqhfap.apps.googleusercontent.com"}
+    CORS_ALLOWED_ORIGINS: ${env:CORS_ALLOWED_ORIGINS}
   iam:
     role:
       statements:
@@ -72,11 +73,24 @@ resources:
         AttributeDefinitions:
           - AttributeName: id
             AttributeType: S
+          - AttributeName: employer_id
+            AttributeType: S
+          - AttributeName: created_at
+            AttributeType: S
         KeySchema:
           - AttributeName: id
             KeyType: HASH
         BillingMode: PAY_PER_REQUEST
-        
+        GlobalSecondaryIndexes:
+          - IndexName: jobs-by-employer
+            KeySchema:
+              - AttributeName: employer_id
+                KeyType: HASH
+              - AttributeName: created_at
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
     ApplicationsTable:
       Type: AWS::DynamoDB::Table
       Properties:
@@ -84,10 +98,33 @@ resources:
         AttributeDefinitions:
           - AttributeName: id
             AttributeType: S
+          - AttributeName: job_id
+            AttributeType: S
+          - AttributeName: employee_id
+            AttributeType: S
+          - AttributeName: created_at
+            AttributeType: S
         KeySchema:
           - AttributeName: id
             KeyType: HASH
         BillingMode: PAY_PER_REQUEST
+        GlobalSecondaryIndexes:
+          - IndexName: applications-by-job
+            KeySchema:
+              - AttributeName: job_id
+                KeyType: HASH
+              - AttributeName: employee_id
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: applications-by-employee
+            KeySchema:
+              - AttributeName: employee_id
+                KeyType: HASH
+              - AttributeName: created_at
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
 
     ChatsTable:
       Type: AWS::DynamoDB::Table
@@ -96,10 +133,43 @@ resources:
         AttributeDefinitions:
           - AttributeName: id
             AttributeType: S
+          - AttributeName: job_id
+            AttributeType: S
+          - AttributeName: sender_id
+            AttributeType: S
+          - AttributeName: receiver_id
+            AttributeType: S
+          - AttributeName: timestamp
+            AttributeType: S
         KeySchema:
           - AttributeName: id
             KeyType: HASH
         BillingMode: PAY_PER_REQUEST
+        GlobalSecondaryIndexes:
+          - IndexName: chats-by-job
+            KeySchema:
+              - AttributeName: job_id
+                KeyType: HASH
+              - AttributeName: timestamp
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: chats-by-sender
+            KeySchema:
+              - AttributeName: sender_id
+                KeyType: HASH
+              - AttributeName: timestamp
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: chats-by-receiver
+            KeySchema:
+              - AttributeName: receiver_id
+                KeyType: HASH
+              - AttributeName: timestamp
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
 
     RatingsTable:
       Type: AWS::DynamoDB::Table

@@ -24,8 +24,7 @@ CORS_ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv(
         "CORS_ALLOWED_ORIGINS",
-        "https://d1l3x4tnb5khjz.cloudfront.net,http://localhost:3000,"
-        "http://localhost:5173,https://spdu92bpx7.execute-api.us-east-1.amazonaws.com",
+        "http://localhost:3000,http://localhost:5173",
     ).split(",")
     if o.strip()
 ]

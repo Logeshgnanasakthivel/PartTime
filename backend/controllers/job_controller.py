@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Tuple
 from backend.models.db import db
 from backend.models.schemas import JobPost
 from backend.controllers.profile_controller import ProfileController
@@ -28,12 +28,24 @@ class JobController:
         return {"message": "Job posted successfully", "job_id": job_id}
 
     @staticmethod
-    def get_my_posts(current_user: dict) -> List[dict]:
-        return db.find_all("jobs", {"employer_id": current_user["id"]})
+    def get_my_posts(current_user: dict, limit: int = 20, cursor: Optional[str] = None) -> Tuple[List[dict], Optional[str]]:
+        return db.query_by_index(
+            "jobs", "jobs-by-employer", "employer_id", current_user["id"],
+            sort_field="created_at", limit=limit, cursor=cursor
+        )
 
     @staticmethod
-    def get_all_jobs(category: Optional[str] = None, location: Optional[str] = None) -> List[dict]:
-        jobs = db.find_all("jobs", {"status": "open"})
+    def get_all_jobs(
+        category: Optional[str] = None,
+        location: Optional[str] = None,
+        limit: int = 20,
+        cursor: Optional[str] = None,
+    ) -> Tuple[List[dict], Optional[str]]:
+        # Category/location filtering can't be expressed as a DynamoDB key condition
+        # (location is a substring match), so "browse all open jobs" stays a paginated
+        # scan rather than an indexed query - a page may contain fewer than `limit`
+        # results after filtering; the client just requests the next cursor to continue.
+        jobs, next_cursor = db.scan_page("jobs", {"status": "open"}, limit=limit, cursor=cursor)
 
         filtered_jobs = []
         for job in jobs:
@@ -65,4 +77,4 @@ class JobController:
             })
 
         enriched_jobs.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-        return enriched_jobs
+        return enriched_jobs, next_cursor

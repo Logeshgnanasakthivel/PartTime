@@ -17,11 +17,21 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <!-- Warm the TLS handshakes we know we will need, so the first API/OAuth call is not paying for them -->
     <link rel="preconnect" href="https://accounts.google.com" crossorigin>
-    <link rel="preconnect" href="https://spdu92bpx7.execute-api.us-east-1.amazonaws.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap"
         rel="stylesheet">
     <link rel="stylesheet" href="/style.css">
     <script src="/config.js"></script>
+    <script>
+      // Preconnect to the real API origin as soon as config.js has set it - kept out of a
+      // static <link> tag so the API URL itself never has to be hardcoded in tracked source.
+      if (window.__API_BASE__) {
+        var apiPreconnect = document.createElement("link");
+        apiPreconnect.rel = "preconnect";
+        apiPreconnect.href = window.__API_BASE__;
+        apiPreconnect.crossOrigin = "anonymous";
+        document.head.appendChild(apiPreconnect);
+      }
+    </script>
     <!--
       Google Identity Services SDK.
       This script is async, so it is NOT guaranteed to have executed by the time app.js runs.
@@ -315,6 +325,14 @@
                                 <line x1="3" y1="18" x2="21" y2="18"></line>
                             </svg>
                         </button>
+                        <div class="header-brand">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                <path d="M12 11v6"></path>
+                                <path d="M9 14h6"></path>
+                            </svg>
+                            <span>FlexiWork</span>
+                        </div>
                         <h2 id="view-title">Explore Jobs</h2>
                     </div>
                     <div class="header-actions">
@@ -415,6 +433,7 @@
                         <div id="jobs-list" class="jobs-grid">
                             <!-- Dynamically loaded job cards go here -->
                         </div>
+                        <button id="load-more-jobs-btn" class="btn btn-secondary" style="margin: 16px auto 0; display: none;">Load More</button>
                     </section>
                 </div>
 
@@ -423,6 +442,7 @@
                     <div id="my-applications-list" class="applications-list-container">
                         <!-- Dynamically loaded applications -->
                     </div>
+                    <button id="load-more-applications-btn" class="btn btn-secondary" style="margin: 16px auto 0; display: none;">Load More</button>
                 </div>
 
                 <!-- ================= EMPLOYER DASHBOARD VIEW ================= -->

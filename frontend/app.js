@@ -1,8 +1,13 @@
 // API base URL helper
-const API_BASE = (window.__API_BASE__ || "https://spdu92bpx7.execute-api.us-east-1.amazonaws.com").replace(/\/$/, "");
+// The real value is set by config.js (gitignored - see config.example.js), loaded before this file.
+const API_BASE = (window.__API_BASE__ || "").replace(/\/$/, "");
 
 // Google OAuth Client ID (Set your own Google Client ID here)
 const GOOGLE_CLIENT_ID = "629331608437-obqki643lgm3188nf98e62a3khpqhfap.apps.googleusercontent.com";
+
+// Generic person-silhouette avatar shown whenever a user has no profile picture set.
+// A self-contained SVG data URI, not an external image, so it never depends on a third-party host.
+const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%231e293b'/%3E%3Ccircle cx='50' cy='38' r='18' fill='%2364748b'/%3E%3Cpath d='M50 60c-22 0-36 12-36 27v3c0 5 4 9 9 9h54c5 0 9-4 9-9v-3c0-15-14-27-36-27z' fill='%2364748b'/%3E%3C/svg%3E";
 
 // Global App State
 let currentUser = null;
@@ -12,7 +17,9 @@ let activeCategory = "all";
 let searchFilter = "";
 let locationFilter = "";
 let allJobs = [];
+let jobsNextCursor = null;
 let myApplications = [];
+let applicationsNextCursor = null;
 let activeChatPartnerId = null;
 let activeChatJobId = null;
 let chatPollingTimer = null;
@@ -70,7 +77,9 @@ const elements = {
     jobsList: document.getElementById("jobs-list"),
     jobsCount: document.getElementById("jobs-count"),
     myApplicationsList: document.getElementById("my-applications-list"),
-    
+    loadMoreJobsBtn: document.getElementById("load-more-jobs-btn"),
+    loadMoreApplicationsBtn: document.getElementById("load-more-applications-btn"),
+
     // Job Details Drawer
     jobDetailsDrawer: document.getElementById("job-details-drawer"),
     drawerOverlay: document.querySelector(".drawer-overlay"),
@@ -316,9 +325,10 @@ async function apiFetch(endpoint, options = {}) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || API_TIMEOUT_MS);
 
+    const base = options.baseUrl !== undefined ? options.baseUrl : API_BASE;
     let response;
     try {
-        response = await fetch(`${API_BASE}${endpoint}`, {
+        response = await fetch(`${base}${endpoint}`, {
             ...options,
             headers,
             signal: controller.signal
@@ -904,6 +914,14 @@ function setupEventListeners() {
         });
     }
 
+    if (elements.loadMoreJobsBtn) {
+        elements.loadMoreJobsBtn.addEventListener("click", () => loadAllJobs(true));
+    }
+
+    if (elements.loadMoreApplicationsBtn) {
+        elements.loadMoreApplicationsBtn.addEventListener("click", () => loadMyApplications(true));
+    }
+
     if (elements.jobSearchInput) {
         elements.jobSearchInput.addEventListener("keypress", (e) => {
             if (e.key === "Enter") elements.searchJobsBtn.click();
@@ -1014,7 +1032,7 @@ function setupEventListeners() {
             }
 
             try {
-                const myPosted = await apiFetch("/api/jobs/my-posts");
+                const { items: myPosted } = await apiFetch("/api/jobs/my-posts?limit=100");
                 const job = myPosted.find(j => j.id === jobId);
 
                 if (job) {
@@ -1286,7 +1304,7 @@ function updateProfileDisplay() {
     if (!currentUser) return;
     
     // Sidebar details
-    elements.sidebarUserAvatar.src = currentUser.profile_picture || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100";
+    elements.sidebarUserAvatar.src = currentUser.profile_picture || DEFAULT_AVATAR;
     elements.sidebarUserName.textContent = currentUser.name;
     
     const roleRating = currentRole === "employee" 
@@ -1296,7 +1314,7 @@ function updateProfileDisplay() {
     elements.sidebarUserRating.textContent = roleRating.toFixed(1);
     
     // Load to Profile form
-    elements.profilePreviewPic.src = currentUser.profile_picture || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100";
+    elements.profilePreviewPic.src = currentUser.profile_picture || DEFAULT_AVATAR;
     elements.profileName.value = currentUser.name;
     elements.profileEmail.value = currentUser.email;
     elements.profilePhone.value = currentUser.phone;
@@ -1340,7 +1358,7 @@ async function openUserProfileModal(userId) {
     if (!userId) return;
     try {
         const user = await apiFetch(`/api/profile/user/${userId}`);
-        elements.viewProfileAvatar.src = user.profile_picture || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100";
+        elements.viewProfileAvatar.src = user.profile_picture || DEFAULT_AVATAR;
         elements.viewProfileName.textContent = user.name || "N/A";
         elements.viewProfileBadge.textContent = user.role === "both" ? "Employer / Employee" : (user.role === "employer" ? "Employer" : "Employee");
         elements.viewProfileBadge.className = user.role === "employer" ? "badge badge-hire" : "badge badge-seek";
@@ -1416,37 +1434,44 @@ function switchSubview(targetViewId) {
 }
 
 // ================= SEEKER: JOB LIST & CATEGORIES =================
-async function loadAllJobs() {
-    let endpoint = "/api/jobs/all";
-    const params = [];
+async function loadAllJobs(append = false) {
+    if (append && !jobsNextCursor) return;
+
+    const params = ["limit=20"];
     if (activeCategory && activeCategory !== "all") {
         params.push(`category=${encodeURIComponent(activeCategory)}`);
     }
     if (locationFilter) {
         params.push(`location=${encodeURIComponent(locationFilter)}`);
     }
-    if (params.length > 0) {
-        endpoint += `?${params.join("&")}`;
+    if (append && jobsNextCursor) {
+        params.push(`cursor=${encodeURIComponent(jobsNextCursor)}`);
     }
-    
+    const endpoint = `/api/jobs/all?${params.join("&")}`;
+
+    if (append) setButtonLoading(elements.loadMoreJobsBtn, true, "Loading…");
     try {
-        const jobs = await apiFetch(endpoint);
-        allJobs = jobs;
-        
-        // Filter locally by search terms
-        let filtered = jobs;
+        const { items, next_cursor } = await apiFetch(endpoint);
+        allJobs = append ? allJobs.concat(items) : items;
+        jobsNextCursor = next_cursor;
+
+        // Filter locally by search terms (only within currently loaded pages)
+        let filtered = allJobs;
         if (searchFilter) {
             const query = searchFilter.toLowerCase();
-            filtered = jobs.filter(j => 
-                j.title.toLowerCase().includes(query) || 
+            filtered = allJobs.filter(j =>
+                j.title.toLowerCase().includes(query) ||
                 j.company_name.toLowerCase().includes(query) ||
                 j.description.toLowerCase().includes(query)
             );
         }
-        
+
         renderJobsGrid(filtered);
+        elements.loadMoreJobsBtn.style.display = jobsNextCursor ? "block" : "none";
     } catch (err) {
         showToast("Error Fetching Jobs", err.message);
+    } finally {
+        if (append) setButtonLoading(elements.loadMoreJobsBtn, false);
     }
 }
 
@@ -1481,7 +1506,7 @@ function renderJobsGrid(jobs) {
             </div>
             
             <div class="job-card-employer" style="cursor: pointer;" title="Click to view employer profile">
-                <img src="${job.employer_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'}" alt="Avatar">
+                <img src="${job.employer_picture || DEFAULT_AVATAR}" alt="Avatar">
                 <div>
                     <div class="job-card-employer-name">${job.company_name}</div>
                     <div class="job-card-employer-rating">
@@ -1520,7 +1545,7 @@ function openDrawer(job) {
     elements.drawerJobDesc.textContent = job.description;
     elements.drawerJobReqs.textContent = job.requirements || "None specified";
     
-    elements.drawerEmployerImg.src = job.employer_picture || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100";
+    elements.drawerEmployerImg.src = job.employer_picture || DEFAULT_AVATAR;
     elements.drawerCompanyName.textContent = job.company_name;
     elements.drawerEmployerName.textContent = job.employer_name;
     elements.drawerEmployerRating.textContent = job.employer_rating.toFixed(1);
@@ -1553,25 +1578,44 @@ function closeDrawer() {
 }
 
 // ================= SEEKER: MY APPLICATIONS =================
-async function loadMyApplications() {
+async function loadMyApplications(append = false) {
+    if (append && !applicationsNextCursor) return;
+
+    const params = ["limit=20"];
+    if (append && applicationsNextCursor) {
+        params.push(`cursor=${encodeURIComponent(applicationsNextCursor)}`);
+    }
+
+    if (append) setButtonLoading(elements.loadMoreApplicationsBtn, true, "Loading…");
     try {
-        const apps = await apiFetch("/api/applications/my-applications");
-        myApplications = apps;
-        
-        elements.myApplicationsList.innerHTML = "";
-        
-        if (apps.length === 0) {
-            elements.myApplicationsList.innerHTML = `
-                <div class="chat-intro-placeholder" style="padding: 40px 0;">
-                    <div class="placeholder-icon">📁</div>
-                    <h4>No Applications</h4>
-                    <p>You haven't applied for any part-time jobs yet.</p>
-                </div>
-            `;
-            return;
-        }
-        
-        apps.forEach(record => {
+        const { items, next_cursor } = await apiFetch(`/api/applications/my-applications?${params.join("&")}`);
+        myApplications = append ? myApplications.concat(items) : items;
+        applicationsNextCursor = next_cursor;
+
+        renderApplicationsList(myApplications);
+        elements.loadMoreApplicationsBtn.style.display = applicationsNextCursor ? "block" : "none";
+    } catch (err) {
+        showToast("Error Fetching Applications", err.message);
+    } finally {
+        if (append) setButtonLoading(elements.loadMoreApplicationsBtn, false);
+    }
+}
+
+function renderApplicationsList(apps) {
+    elements.myApplicationsList.innerHTML = "";
+
+    if (apps.length === 0) {
+        elements.myApplicationsList.innerHTML = `
+            <div class="chat-intro-placeholder" style="padding: 40px 0;">
+                <div class="placeholder-icon">📁</div>
+                <h4>No Applications</h4>
+                <p>You haven't applied for any part-time jobs yet.</p>
+            </div>
+        `;
+        return;
+    }
+
+    apps.forEach(record => {
             const row = document.createElement("div");
             row.className = "application-row";
             
@@ -1621,16 +1665,15 @@ async function loadMyApplications() {
             
             elements.myApplicationsList.appendChild(row);
         });
-    } catch (err) {
-        showToast("Error Applications List", err.message);
-    }
 }
 
 // ================= EMPLOYER: DASHBOARD & REQUESTS =================
 async function loadEmployerDashboard() {
     try {
-        const myJobs = await apiFetch("/api/jobs/my-posts");
-        
+        // Pragmatic single generous page: an employer's own post count realistically
+        // stays well under this, and the stats/dropdown below want a full, accurate set.
+        const { items: myJobs } = await apiFetch("/api/jobs/my-posts?limit=100");
+
         // Fill Repost selector dropdown
         elements.repostSelector.innerHTML = '<option value="">-- Choose previous job to Repost --</option>';
         myJobs.forEach(job => {
@@ -1708,17 +1751,26 @@ async function loadEmployerDashboard() {
     }
 }
 
-async function loadJobApplications(jobId) {
+async function loadJobApplications(jobId, append = false) {
     const feed = document.getElementById(`requests-feed-${jobId}`);
+    const cursor = append ? feed.dataset.nextCursor : null;
+    if (append && !cursor) return;
+
     try {
-        const reqs = await apiFetch(`/api/applications/job-requests/${jobId}`);
-        feed.innerHTML = "";
-        
-        if (reqs.length === 0) {
+        const params = ["limit=20"];
+        if (cursor) params.push(`cursor=${encodeURIComponent(cursor)}`);
+        const { items: reqs, next_cursor } = await apiFetch(`/api/applications/job-requests/${jobId}?${params.join("&")}`);
+
+        const existingLoadMoreBtn = feed.querySelector(".load-more-requests-btn");
+        if (existingLoadMoreBtn) existingLoadMoreBtn.remove();
+        if (!append) feed.innerHTML = "";
+
+        if (!append && reqs.length === 0) {
             feed.innerHTML = `<p class="no-chats-msg" style="padding: 10px 0; text-align:left;">No requests for this job yet.</p>`;
+            feed.dataset.nextCursor = "";
             return;
         }
-        
+
         reqs.forEach(record => {
             const card = document.createElement("div");
             card.className = "request-card";
@@ -1730,7 +1782,7 @@ async function loadJobApplications(jobId) {
             
             card.innerHTML = `
                 <div class="request-applicant-info" style="cursor: pointer;" title="Click to view full applicant profile">
-                    <img src="${record.employee.profile_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'}" alt="Avatar">
+                    <img src="${record.employee.profile_picture || DEFAULT_AVATAR}" alt="Avatar">
                     <div class="applicant-details">
                         <h5>
                             ${record.employee.name} 
@@ -1799,6 +1851,16 @@ async function loadJobApplications(jobId) {
             
             feed.appendChild(card);
         });
+
+        feed.dataset.nextCursor = next_cursor || "";
+        if (next_cursor) {
+            const moreBtn = document.createElement("button");
+            moreBtn.className = "btn btn-secondary load-more-requests-btn";
+            moreBtn.textContent = "Load More";
+            moreBtn.style.marginTop = "10px";
+            moreBtn.addEventListener("click", () => loadJobApplications(jobId, true));
+            feed.appendChild(moreBtn);
+        }
     } catch (err) {
         feed.innerHTML = `<p class="no-chats-msg" style="color: var(--accent-red);">Failed to load requests.</p>`;
     }
@@ -1834,7 +1896,7 @@ async function loadActiveChats() {
             item.className = `chat-item ${activeChatPartnerId === chat.partner_id && activeChatJobId === chat.job_id ? 'active' : ''}`;
             
             item.innerHTML = `
-                <img src="${chat.partner_picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'}" alt="Avatar">
+                <img src="${chat.partner_picture || DEFAULT_AVATAR}" alt="Avatar">
                 <div class="chat-item-details">
                     <div class="chat-item-name">
                         <span>${chat.partner_name}</span>
@@ -1861,7 +1923,7 @@ function openChatSession(jobId, partnerId, partnerName, jobTitle, partnerPic) {
     activeChatPartnerId = partnerId;
     
     // Header UI
-    elements.chatPartnerAvatar.src = partnerPic || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100";
+    elements.chatPartnerAvatar.src = partnerPic || DEFAULT_AVATAR;
     elements.chatPartnerName.textContent = partnerName;
     elements.chatJobTitle.textContent = jobTitle;
     

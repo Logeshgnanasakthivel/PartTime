@@ -900,9 +900,37 @@ input:disabled, textarea:disabled {
     gap: 12px;
     flex-shrink: 0;
 }
+/* Lets the title truncate instead of pushing the role badge into a wrap on narrow screens
+   — a flex item needs min-width: 0 before text-overflow: ellipsis can take effect. */
+.main-header > div:first-child {
+    min-width: 0;
+    flex: 1 1 auto;
+}
 .main-header h2 {
     font-size: 24px;
     font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+/* Hidden on desktop: the sidebar's own .sidebar-brand already shows the logo there.
+   It only appears once the sidebar collapses off-canvas on smaller screens (see the
+   max-width: 1024px block below), so brand identity stays visible without opening the menu. */
+.header-brand {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--theme-primary);
+    flex-shrink: 0;
+}
+.header-brand svg {
+    width: 22px;
+    height: 22px;
+    stroke: var(--theme-primary);
+    flex-shrink: 0;
 }
 .badge {
     padding: 6px 12px;
@@ -911,6 +939,8 @@ input:disabled, textarea:disabled {
     font-weight: 700;
     letter-spacing: 0.5px;
     text-transform: uppercase;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .badge-seek {
     background: rgba(6, 182, 212, 0.15);
@@ -1800,7 +1830,11 @@ input:disabled, textarea:disabled {
     .mobile-menu-btn {
         display: flex !important;
     }
-    
+
+    .header-brand {
+        display: flex !important;
+    }
+
     .sidebar {
         position: fixed !important;
         left: 0;
@@ -1951,7 +1985,22 @@ input:disabled, textarea:disabled {
     }
 
     .main-header h2 {
-        font-size: 18px !important;
+        font-size: 15px !important;
+    }
+
+    .header-actions {
+        flex-shrink: 0;
+    }
+
+    #role-badge {
+        font-size: 10px !important;
+        padding: 5px 8px !important;
+    }
+
+    /* Icon-only brand at this width — the "FlexiWork" label plus the page title plus
+       the role badge no longer fit on one line otherwise. */
+    .header-brand span {
+        display: none;
     }
 
     .sidebar-role-toggle-wrapper {

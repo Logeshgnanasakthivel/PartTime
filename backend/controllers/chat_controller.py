@@ -18,9 +18,13 @@ class ChatController:
 
     @staticmethod
     def get_chat_messages(job_id: str, participant_id: str, current_user: dict) -> list:
-        # Find all messages between current user and participant for a job
-        messages = db.find_all("chats", {"job_id": job_id})
-        
+        # Indexed query on chats-by-job instead of a full table scan. A job's chat is
+        # normally just the two participants, so narrowing to the pair stays in Python.
+        messages, _ = db.query_by_index(
+            "chats", "chats-by-job", "job_id", job_id,
+            sort_field="timestamp", limit=1000, ascending=True
+        )
+
         filtered = []
         for msg in messages:
             s_id = msg.get("sender_id")
@@ -35,13 +39,18 @@ class ChatController:
 
     @staticmethod
     def get_active_chats(current_user: dict) -> list:
-        # Find all chat records where current user is sender or receiver
-        all_chats = db.find_all("chats")
-        my_chats = [
-            c for c in all_chats 
-            if c.get("sender_id") == current_user["id"] or c.get("receiver_id") == current_user["id"]
-        ]
-        
+        # DynamoDB has no single index for "sender_id == me OR receiver_id == me", so this
+        # runs two indexed queries and merges them in Python instead of one full table scan.
+        sent, _ = db.query_by_index(
+            "chats", "chats-by-sender", "sender_id", current_user["id"],
+            sort_field="timestamp", limit=1000
+        )
+        received, _ = db.query_by_index(
+            "chats", "chats-by-receiver", "receiver_id", current_user["id"],
+            sort_field="timestamp", limit=1000
+        )
+        my_chats = sent + received
+
         # Group by (job_id, partner_id)
         conversations = {}
         for c in my_chats:

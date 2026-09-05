@@ -85,7 +85,7 @@ class AuthController:
             "name": payload.name.strip(),
             "email": email,
             "password_hash": hashed,
-            "profile_picture": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80",
+            "profile_picture": "",
             "phone": "",
             "phone_verified": False,
             "otp_code_hash": "",
