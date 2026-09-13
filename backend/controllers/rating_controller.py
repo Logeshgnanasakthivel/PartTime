@@ -20,8 +20,12 @@ class RatingController:
         # Determine the employee's ID in this application
         employee_id = rating_data.target_user_id if rating_data.role == "employee" else current_user["id"]
 
-        # Check if application exists and is accepted
-        app_record = db.find_one("applications", {"job_id": rating_data.job_id, "employee_id": employee_id})
+        # Check if application exists and is accepted - indexed query on the same GSI
+        # apply_to_job's own duplicate-check uses, instead of a full table scan.
+        job_apps, _ = db.query_by_index(
+            "applications", "applications-by-job", "job_id", rating_data.job_id, limit=1000
+        )
+        app_record = next((a for a in job_apps if a["employee_id"] == employee_id), None)
         if not app_record:
             raise HTTPException(status_code=400, detail="No application found for this job and user combination")
 
@@ -51,12 +55,14 @@ class RatingController:
         else:
             db.update_one("applications", {"id": app_record["id"]}, {"employee_rated": True})
 
-        # Recalculate target user's ratings average
-        all_ratings = db.find_all("ratings", {
-            "target_user_id": rating_data.target_user_id,
-            "role": rating_data.role
-        })
-        
+        # Recalculate target user's ratings average - indexed query scoped to just this
+        # user's ratings instead of scanning every rating ever submitted by anyone.
+        target_ratings, _ = db.query_by_index(
+            "ratings", "ratings-by-target", "target_user_id", rating_data.target_user_id,
+            sort_field="timestamp", limit=1000
+        )
+        all_ratings = [r for r in target_ratings if r["role"] == rating_data.role]
+
         ratings_count = len(all_ratings)
         avg_rating = sum(r["rating"] for r in all_ratings) / ratings_count if ratings_count > 0 else 5.0
 

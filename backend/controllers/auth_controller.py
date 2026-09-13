@@ -22,6 +22,13 @@ from backend.utils.serializers import sanitize_user
 MAX_OTP_ATTEMPTS = 5
 
 
+def _find_user_by_email(email: str):
+    # Indexed GSI query instead of a full table scan - the only table-wide lookup
+    # on `users` that isn't already by primary key.
+    matches, _ = db.query_by_index("users", "users-by-email", "email", email, limit=1)
+    return matches[0] if matches else None
+
+
 class AuthController:
     @staticmethod
     def google_auth(payload: dict) -> dict:
@@ -43,7 +50,7 @@ class AuthController:
         if not email:
             raise HTTPException(status_code=400, detail="Email is required for authentication")
 
-        user = db.find_one("users", {"email": email})
+        user = _find_user_by_email(email)
         if not user:
             user_id = db.insert("users", {
                 "name": name,
@@ -75,7 +82,7 @@ class AuthController:
     @staticmethod
     def register_manual(payload: UserManualRegister) -> dict:
         email = payload.email.lower().strip()
-        existing_user = db.find_one("users", {"email": email})
+        existing_user = _find_user_by_email(email)
         if existing_user:
             raise HTTPException(status_code=400, detail="An account with this email already exists.")
 
@@ -112,7 +119,7 @@ class AuthController:
     @staticmethod
     def login_manual(payload: UserManualLogin) -> dict:
         email = payload.email.lower().strip()
-        user = db.find_one("users", {"email": email})
+        user = _find_user_by_email(email)
         if not user:
             raise HTTPException(status_code=401, detail="Invalid email or password.")
 
