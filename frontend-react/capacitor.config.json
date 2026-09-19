@@ -1,0 +1,25 @@
+{
+  "appId": "com.flexiwork.app",
+  "appName": "FlexiWork",
+  "webDir": "dist",
+  "backgroundColor": "#090d16",
+  "android": {
+    "backgroundColor": "#090d16"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0,
+      "launchAutoHide": false,
+      "backgroundColor": "#090d16",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false,
+      "splashFullScreen": true,
+      "splashImmersive": true
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#090d16"
+    }
+  }
+}

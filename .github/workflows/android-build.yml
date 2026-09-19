@@ -1,0 +1,54 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [gsi-scaling-and-pwa, main]
+    paths:
+      - "frontend-react/**"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch: {}
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-react
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend-react/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Install web dependencies
+        run: npm ci
+
+      # The API URL isn't a secret - it ships inside every visitor's JS bundle on the web
+      # already (see frontend-react/.env, gitignored only to keep it out of the diff history).
+      # Same value, just written here since CI has no local .env file to read.
+      - name: Write production .env
+        run: echo "VITE_API_BASE=https://4s4wrr9azc.execute-api.ap-south-1.amazonaws.com" > .env
+
+      - name: Build web bundle
+        run: npx vite build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: frontend-react/android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flexiwork-debug-apk
+          path: frontend-react/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
