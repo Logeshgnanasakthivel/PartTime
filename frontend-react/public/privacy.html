@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>FlexiWork Privacy Policy</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&family=JetBrains+Mono:wght@500&display=swap');
+
+  :root {
+    --bg: #faf9fc;
+    --surface: #ffffff;
+    --surface-2: #f3f1f9;
+    --text: #1e1b2e;
+    --text-secondary: #5b5470;
+    --text-muted: #8b84a3;
+    --accent: #6366f1;
+    --accent-soft: #eeedfc;
+    --border: #e5e3ee;
+    --seek: #06b6d4;
+    --shadow: 0 1px 2px rgba(30,27,46,0.04), 0 8px 24px rgba(30,27,46,0.06);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f0d1a;
+      --surface: #171429;
+      --surface-2: #1e1a33;
+      --text: #eeecf7;
+      --text-secondary: #b3adc9;
+      --text-muted: #7b7495;
+      --accent: #9296ff;
+      --accent-soft: rgba(146,150,255,0.14);
+      --border: #2c2748;
+      --shadow: 0 1px 2px rgba(0,0,0,0.2), 0 8px 24px rgba(0,0,0,0.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f0d1a;
+    --surface: #171429;
+    --surface-2: #1e1a33;
+    --text: #eeecf7;
+    --text-secondary: #b3adc9;
+    --text-muted: #7b7495;
+    --accent: #9296ff;
+    --accent-soft: rgba(146,150,255,0.14);
+    --border: #2c2748;
+    --shadow: 0 1px 2px rgba(0,0,0,0.2), 0 8px 24px rgba(0,0,0,0.3);
+  }
+
+  * { box-sizing: border-box; }
+  html { color-scheme: light dark; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Source Serif 4', Georgia, serif;
+    padding-inline: 20px;
+    padding-block: 0;
+  }
+  .wrap {
+    max-width: 900px;
+    margin: 0 auto;
+    padding-block: 48px 80px;
+  }
+
+  .masthead {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 8px;
+  }
+  .mark {
+    width: 40px; height: 40px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, var(--accent), var(--seek));
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    box-shadow: var(--shadow);
+  }
+  .mark svg { width: 22px; height: 22px; stroke: white; }
+  .brand {
+    font-family: 'Sora', sans-serif;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -0.01em;
+  }
+
+  h1 {
+    font-family: 'Sora', sans-serif;
+    font-weight: 800;
+    font-size: clamp(30px, 5vw, 44px);
+    letter-spacing: -0.02em;
+    line-height: 1.08;
+    margin: 22px 0 10px;
+    text-wrap: balance;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 36px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  .meta-row strong { color: var(--text-secondary); font-weight: 600; }
+
+  .lede {
+    font-size: 18px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    max-width: 62ch;
+    margin-bottom: 40px;
+  }
+
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 26px;
+    margin-bottom: 48px;
+    box-shadow: var(--shadow);
+  }
+  .toc-label {
+    font-family: 'Sora', sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 12px;
+  }
+  .toc ol {
+    columns: 2;
+    column-gap: 32px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    font-family: 'Sora', sans-serif;
+    font-size: 14px;
+  }
+  .toc li { break-inside: avoid; margin-bottom: 9px; }
+  .toc a {
+    color: var(--text-secondary);
+    text-decoration: none;
+    display: flex;
+    gap: 8px;
+  }
+  .toc a:hover { color: var(--accent); }
+  .toc a span:first-child { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+  section { margin-bottom: 44px; scroll-margin-top: 20px; }
+  h2 {
+    font-family: 'Sora', sans-serif;
+    font-weight: 700;
+    font-size: 22px;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h2 .num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  p { line-height: 1.75; font-size: 16.5px; color: var(--text); margin: 0 0 14px; max-width: 68ch; }
+  p.small { font-size: 14.5px; color: var(--text-secondary); }
+  ul.plain { margin: 0 0 14px; padding-left: 22px; max-width: 68ch; }
+  ul.plain li { line-height: 1.7; font-size: 16.5px; margin-bottom: 6px; }
+  strong { font-weight: 600; }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    font-family: 'Sora', sans-serif;
+    margin: 8px 0 20px;
+  }
+  .data-table-wrap { overflow-x: auto; }
+  .data-table th, .data-table td {
+    text-align: left;
+    padding: 13px 16px;
+    font-size: 13.5px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .data-table th {
+    background: var(--surface-2);
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table td.field { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--accent); white-space: nowrap; }
+  .data-table td.why { color: var(--text-secondary); line-height: 1.5; }
+
+  .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .pill {
+    font-family: 'Sora', sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid transparent;
+  }
+
+  .callout {
+    border-left: 3px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 0 12px 12px 0;
+    padding: 16px 20px;
+    margin: 18px 0;
+  }
+  .callout p { margin: 0; font-size: 15px; color: var(--text); max-width: none; }
+  .callout p + p { margin-top: 8px; }
+
+  footer {
+    margin-top: 56px;
+    padding-top: 28px;
+    border-top: 1px solid var(--border);
+    font-family: 'Sora', sans-serif;
+    font-size: 13px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  @media (max-width: 620px) {
+    .toc ol { columns: 1; }
+    .meta-row { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <div class="masthead">
+    <div class="mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 22H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9l5 5v13a2 2 0 0 1-2 2h-1"/><path d="M12 17v-6"/><path d="M9 14h6"/></svg>
+    </div>
+    <div class="brand">FlexiWork</div>
+  </div>
+
+  <h1>Privacy Policy</h1>
+  <div class="meta-row">
+    <span><strong>Effective</strong> 19 September 2026</span>
+    <span><strong>Applies to</strong> the FlexiWork app and website</span>
+    <span><strong>Contact</strong> logeshgnanasakthivel@gmail.com</span>
+  </div>
+
+  <p class="lede">
+    FlexiWork connects people offering part-time work with people looking for it. This page explains,
+    in plain terms, exactly what information we collect to make that work, why we collect it, who else
+    ever sees it, and how you can get every trace of it permanently deleted whenever you want.
+  </p>
+
+  <nav class="toc">
+    <div class="toc-label">On this page</div>
+    <ol>
+      <li><a href="#collect"><span>01</span> What we collect</a></li>
+      <li><a href="#use"><span>02</span> How we use it</a></li>
+      <li><a href="#share"><span>03</span> Who we share it with</a></li>
+      <li><a href="#storage"><span>04</span> Storage &amp; security</a></li>
+      <li><a href="#rights"><span>05</span> Your rights &amp; account deletion</a></li>
+      <li><a href="#retention"><span>06</span> Data retention</a></li>
+      <li><a href="#children"><span>07</span> Age requirement</a></li>
+      <li><a href="#changes"><span>08</span> Changes to this policy</a></li>
+      <li><a href="#contact"><span>09</span> Contact</a></li>
+    </ol>
+  </nav>
+
+  <section id="collect">
+    <h2><span class="num">01</span> What we collect</h2>
+    <p>Everything below is information you give us directly &mdash; by creating an account, completing
+      your profile, posting or applying to a job, chatting with another user, or leaving a rating.
+      We don't buy data about you from anyone, and we don't track you across other apps or websites.</p>
+
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Field</th><th>Collected when</th><th>Why we need it</th></tr></thead>
+        <tbody>
+          <tr><td class="field">name, email</td><td>Sign-up (Google or email/password)</td><td class="why">Identifies your account and how job partners address you</td></tr>
+          <tr><td class="field">password</td><td>Email/password sign-up</td><td class="why">Stored as a one-way bcrypt hash &mdash; we never see or store your actual password</td></tr>
+          <tr><td class="field">phone number</td><td>Before applying to or posting jobs</td><td class="why">Verified once via a one-time SMS code, so both sides of a job know they're dealing with a real, reachable person</td></tr>
+          <tr><td class="field">age, gender, address, education</td><td>Profile setup</td><td class="why">Required for job matching and shown to whoever you apply to or hire</td></tr>
+          <tr><td class="field">profile photo</td><td>Optional, profile setup</td><td class="why">Shown on your profile and in chats</td></tr>
+          <tr><td class="field">student ID image</td><td>Optional, if you mark yourself as a student</td><td class="why">Displayed as a trust badge to employers; visible only to users you apply to</td></tr>
+          <tr><td class="field">job posts</td><td>When you post a job as an employer</td><td class="why">Title, pay, location and description &mdash; shown publicly to job seekers</td></tr>
+          <tr><td class="field">applications</td><td>When you apply to a job</td><td class="why">Lets the employer review and accept or reject you</td></tr>
+          <tr><td class="field">chat messages</td><td>When you message another user</td><td class="why">Delivered between the two participants of a job conversation; not read by us</td></tr>
+          <tr><td class="field">ratings &amp; reviews</td><td>After a completed job</td><td class="why">Builds the trust score shown on profiles</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="use">
+    <h2><span class="num">02</span> How we use it</h2>
+    <ul class="plain">
+      <li>Creating and securing your account, and keeping you signed in</li>
+      <li>Matching job seekers with relevant postings, and employers with applicants</li>
+      <li>Verifying your phone number so both sides of a job can trust who they're talking to</li>
+      <li>Delivering chat messages between you and the other person on a job</li>
+      <li>Calculating and displaying rating averages</li>
+      <li>Responding to you if you contact us for support</li>
+    </ul>
+    <p>We do not use your data for advertising, and we do not sell it to anyone, ever.</p>
+  </section>
+
+  <section id="share">
+    <h2><span class="num">03</span> Who we share it with</h2>
+    <p>We're a small, independent service &mdash; not a data broker. The only parties that ever
+      touch your data are the infrastructure providers that make the app run, and only to the extent
+      needed to run it:</p>
+    <div class="pill-row">
+      <span class="pill">Amazon Web Services</span>
+      <span class="pill">Google Sign-In</span>
+    </div>
+    <p><strong>Amazon Web Services (AWS)</strong> hosts our servers and database, and delivers the SMS
+      text containing your phone verification code, in our case from data centers in Mumbai, India.
+      They process this data only as our infrastructure provider, under their own strict data-processing
+      terms &mdash; they don't use it for their own purposes.</p>
+    <p><strong>Google Sign-In</strong> is used only if you choose to sign in with your Google account,
+      in which case Google authenticates you and shares your name, email and profile photo with us as
+      permitted by Google's own privacy terms.</p>
+    <p>Beyond your public job posts, applications and ratings (which are visible to other FlexiWork users
+      by design), we never share your information with any other company, advertiser, or third party.</p>
+  </section>
+
+  <section id="storage">
+    <h2><span class="num">04</span> Storage &amp; security</h2>
+    <p>Your data is encrypted in transit (HTTPS/TLS) between your device and our servers. Passwords are
+      never stored in plain text &mdash; only as a bcrypt hash that can't be reversed. Access to the
+      production database is restricted to the app's own backend service; no one browses your data
+      manually except to investigate a support request you raise yourself.</p>
+  </section>
+
+  <section id="rights">
+    <h2><span class="num">05</span> Your rights &amp; account deletion</h2>
+    <p>You can view and edit most of your profile at any time from <strong>Profile Settings</strong>
+      inside the app.</p>
+    <div class="callout">
+      <p><strong>Deleting your account is instant and permanent, entirely inside the app.</strong>
+        Go to Profile Settings &rarr; Delete Account, type <code>DELETE</code> to confirm, and
+        (if you signed up with a password) enter it.</p>
+      <p>This immediately and permanently erases: your profile, any jobs you posted, your applications,
+        your chat messages, and every rating you gave or received. It cannot be undone, and we cannot
+        recover it for you afterward &mdash; that's the point.</p>
+    </div>
+    <p class="small">You can also email us at the address below to request deletion, or to ask what
+      data we hold about you.</p>
+  </section>
+
+  <section id="retention">
+    <h2><span class="num">06</span> Data retention</h2>
+    <p>We keep your data only for as long as your account exists. There's no separate backup or archive
+      that survives account deletion &mdash; deleting your account removes the underlying database
+      records directly, not just a "hidden" flag.</p>
+  </section>
+
+  <section id="children">
+    <h2><span class="num">07</span> Age requirement</h2>
+    <p>FlexiWork is for users aged 16 and older. We don't knowingly collect data from anyone younger,
+      and the app itself will not let a profile be marked complete, or unlock job applications, for an
+      age under 16.</p>
+  </section>
+
+  <section id="changes">
+    <h2><span class="num">08</span> Changes to this policy</h2>
+    <p>If this policy changes in a way that matters &mdash; what we collect, why, or who we share it
+      with &mdash; we'll update the "Effective" date at the top of this page. We encourage checking back
+      occasionally, especially before applying to or posting a job.</p>
+  </section>
+
+  <section id="contact">
+    <h2><span class="num">09</span> Contact</h2>
+    <p>Questions about this policy, or a request about your data? Reach us at
+      <strong>logeshgnanasakthivel@gmail.com</strong>.</p>
+  </section>
+
+  <footer>
+    <span>FlexiWork &mdash; Part-Time Job Marketplace</span>
+    <span>Last updated 19 September 2026</span>
+  </footer>
+
+</div>
+</body>
+</html>
