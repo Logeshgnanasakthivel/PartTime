@@ -209,6 +209,37 @@ textarea {
     background: rgba(255, 255, 255, 0.15);
     border-color: var(--border-color-hover);
 }
+.btn-danger {
+    background: rgba(239, 68, 68, 0.12);
+    color: var(--accent-red);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+}
+.btn-danger:hover {
+    background: var(--accent-red);
+    color: white;
+}
+.btn-danger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.danger-zone {
+    margin-top: 30px;
+    padding: 20px;
+    border-radius: 16px;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    background: rgba(239, 68, 68, 0.04);
+}
+.danger-zone h4 {
+    color: var(--accent-red);
+    font-size: 15px;
+    margin-bottom: 6px;
+}
+.danger-zone p {
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+    margin-bottom: 14px;
+}
 .btn-text {
     background: transparent;
     color: var(--text-secondary);

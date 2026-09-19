@@ -19,6 +19,9 @@ class UserManualLogin(BaseModel):
     email: EmailStr
     password: str
 
+class AccountDeleteRequest(BaseModel):
+    password: Optional[str] = None
+
 class UserProfileUpdate(BaseModel):
     phone: str
     address: str

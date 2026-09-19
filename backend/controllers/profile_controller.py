@@ -1,7 +1,17 @@
 from fastapi import HTTPException
 from backend.models.db import db
-from backend.models.schemas import UserProfileUpdate
+from backend.models.schemas import AccountDeleteRequest, UserProfileUpdate
 from backend.utils.serializers import sanitize_user
+from backend.auth.password import verify_password
+
+def _all_by_index(collection: str, index_name: str, key_field: str, key_value: str) -> list:
+    items = []
+    cursor = None
+    while True:
+        page, cursor = db.query_by_index(collection, index_name, key_field, key_value, limit=1000, cursor=cursor)
+        items.extend(page)
+        if not cursor:
+            return items
 
 class ProfileController:
     @staticmethod
@@ -65,3 +75,40 @@ class ProfileController:
         cls.check_profile_complete(current_user)
         db.update_one("users", {"id": current_user["id"]}, {"role": "both"})
         return {"message": "You are now in hiring mode", "role": "both"}
+
+    @classmethod
+    def delete_account(cls, payload: AccountDeleteRequest, current_user: dict) -> dict:
+        # Google-auth-only accounts never have a password_hash to check - manual accounts do,
+        # and deleting an account is sensitive enough to re-verify it rather than trust the JWT alone.
+        stored_hash = current_user.get("password_hash")
+        if stored_hash and not verify_password(payload.password or "", stored_hash):
+            raise HTTPException(status_code=400, detail="Incorrect password.")
+
+        user_id = current_user["id"]
+
+        for job in _all_by_index("jobs", "jobs-by-employer", "employer_id", user_id):
+            for app in _all_by_index("applications", "applications-by-job", "job_id", job["id"]):
+                db.delete_one("applications", {"id": app["id"]})
+            for chat in _all_by_index("chats", "chats-by-job", "job_id", job["id"]):
+                db.delete_one("chats", {"id": chat["id"]})
+            db.delete_one("jobs", {"id": job["id"]})
+
+        for app in _all_by_index("applications", "applications-by-employee", "employee_id", user_id):
+            db.delete_one("applications", {"id": app["id"]})
+
+        chat_ids = set()
+        for chat in _all_by_index("chats", "chats-by-sender", "sender_id", user_id):
+            chat_ids.add(chat["id"])
+        for chat in _all_by_index("chats", "chats-by-receiver", "receiver_id", user_id):
+            chat_ids.add(chat["id"])
+        for chat_id in chat_ids:
+            db.delete_one("chats", {"id": chat_id})
+
+        for rating in _all_by_index("ratings", "ratings-by-target", "target_user_id", user_id):
+            db.delete_one("ratings", {"id": rating["id"]})
+        for rating in db.find_all("ratings", {"source_user_id": user_id}):
+            db.delete_one("ratings", {"id": rating["id"]})
+
+        db.delete_one("users", {"id": user_id})
+
+        return {"message": "Account and all associated data have been permanently deleted."}

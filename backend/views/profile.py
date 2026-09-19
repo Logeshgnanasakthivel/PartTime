@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from backend.models.schemas import UserProfileUpdate
+from backend.models.schemas import AccountDeleteRequest, UserProfileUpdate
 from backend.controllers.profile_controller import ProfileController
 from backend.views.dependencies import get_current_user
 
@@ -20,3 +20,7 @@ def update_profile(profile_data: UserProfileUpdate, current_user: dict = Depends
 @router.post("/api/profile/start-hiring")
 def start_hiring(current_user: dict = Depends(get_current_user)):
     return ProfileController.start_hiring(current_user)
+
+@router.delete("/api/profile/me")
+def delete_account(payload: AccountDeleteRequest, current_user: dict = Depends(get_current_user)):
+    return ProfileController.delete_account(payload, current_user)

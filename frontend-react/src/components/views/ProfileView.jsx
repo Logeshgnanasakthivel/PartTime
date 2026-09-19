@@ -8,10 +8,15 @@ import { DEFAULT_AVATAR } from "../../utils/avatar";
 import { computeProfileComplete } from "../../utils/profile";
 
 export default function ProfileView() {
-  const { currentUser, updateCurrentUser, apiFetch, isProfileComplete } = useAuth();
+  const { currentUser, updateCurrentUser, apiFetch, isProfileComplete, logout } = useAuth();
   const { currentRole } = useRole();
   const { setActiveView } = useUI();
   const showToast = useToast();
+
+  const [showDeletePanel, setShowDeletePanel] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const [name, setName] = useState(currentUser.name || "");
   const [age, setAge] = useState(currentUser.age || "");
@@ -76,6 +81,21 @@ export default function ProfileView() {
       }
     } catch (err) {
       showToast("Update Failed", err.message);
+    }
+  };
+
+  const deleteAccount = async () => {
+    setDeleting(true);
+    try {
+      await apiFetch("/api/profile/me", {
+        method: "DELETE",
+        body: JSON.stringify({ password: deletePassword || null }),
+      });
+      showToast("Account Deleted", "Your account and all associated data have been permanently deleted.");
+      logout();
+    } catch (err) {
+      showToast("Delete Failed", err.message);
+      setDeleting(false);
     }
   };
 
@@ -233,6 +253,63 @@ export default function ProfileView() {
             </button>
           </div>
         </form>
+
+        <div className="danger-zone">
+          <h4>Delete Account</h4>
+          <p>
+            Permanently deletes your account, profile, posted jobs, applications, chats and ratings.
+            This cannot be undone.
+          </p>
+          {!showDeletePanel ? (
+            <button type="button" className="btn btn-danger" onClick={() => setShowDeletePanel(true)}>
+              Delete My Account
+            </button>
+          ) : (
+            <div className="form-grid">
+              <div className="form-group">
+                <label htmlFor="delete-confirm-text">Type DELETE to confirm</label>
+                <input
+                  type="text"
+                  id="delete-confirm-text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="delete-password">Password (leave blank if you sign in with Google)</label>
+                <input
+                  type="password"
+                  id="delete-password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                />
+              </div>
+              <div className="form-actions" style={{ gridColumn: "1 / -1" }}>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={deleteConfirmText !== "DELETE" || deleting}
+                  onClick={deleteAccount}
+                >
+                  {deleting ? "Deleting..." : "Permanently Delete Account"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={deleting}
+                  onClick={() => {
+                    setShowDeletePanel(false);
+                    setDeleteConfirmText("");
+                    setDeletePassword("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
