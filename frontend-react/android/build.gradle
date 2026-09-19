@@ -22,6 +22,14 @@ allprojects {
         google()
         mavenCentral()
     }
+
+    // Some Capacitor plugin modules still pull the standalone kotlin-stdlib-jdk7/jdk8
+    // artifacts, whose classes were folded into kotlin-stdlib itself as of Kotlin 1.8 -
+    // having both on the classpath at once fails the build with "Duplicate class" errors.
+    configurations.all {
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+    }
 }
 
 task clean(type: Delete) {
