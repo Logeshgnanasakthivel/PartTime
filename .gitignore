@@ -6,3 +6,6 @@ node_modules/
 data/
 backend.log
 frontend/config.js
+frontend-react/.env
+frontend-react/dist/
+frontend-react/flexiwork-react-build.zip
