@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { GoogleSignIn } from "@capawesome/capacitor-google-sign-in";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { GOOGLE_CLIENT_ID } from "../../api/config";
 import OtpPanel from "./OtpPanel";
+
+const IS_NATIVE = Capacitor.isNativePlatform();
 
 function whenGoogleReady(timeoutMs = 10000) {
   return new Promise((resolve) => {
@@ -42,13 +46,13 @@ function GoogleLoginPanel({ authMode, setAuthMode }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("loading"); // loading | unavailable | ready
 
-  const handleCredential = useCallback(
-    async (response) => {
+  const submitIdToken = useCallback(
+    async (idToken) => {
       setBusy(true);
       try {
         const { token, user } = await apiFetch("/api/auth/google", {
           method: "POST",
-          body: JSON.stringify({ credential: response.credential }),
+          body: JSON.stringify({ credential: idToken }),
         });
         showToast("Google Sign-In Successful", `Welcome, ${user.name}!`);
         login(token, user);
@@ -61,7 +65,54 @@ function GoogleLoginPanel({ authMode, setAuthMode }) {
     [apiFetch, login, showToast]
   );
 
+  const handleCredential = useCallback((response) => submitIdToken(response.credential), [submitIdToken]);
+
+  // Google's web sign-in SDK (below) only works loaded in a real browser tab - inside the
+  // packaged Android/iOS app's WebView it fails with "Error 400: origin_mismatch", since the
+  // WebView's origin was never authorized in Google Cloud Console. The native plugin instead
+  // goes through the OS's own account picker, so this whole branch skips the web SDK entirely.
   useEffect(() => {
+    if (!IS_NATIVE) return;
+    let cancelled = false;
+    (async () => {
+      const configured =
+        GOOGLE_CLIENT_ID && GOOGLE_CLIENT_ID !== "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com";
+      if (!configured) {
+        if (!cancelled) setStatus("unavailable");
+        return;
+      }
+      try {
+        // initialize(...) always takes the WEB client ID, on every platform including native -
+        // the Android/iOS OAuth clients registered in Google Cloud Console (by package name +
+        // signing fingerprint) authorize the app itself, but the ID token this returns is still
+        // audienced for the web client ID, which is what the backend already verifies against.
+        await GoogleSignIn.initialize({ clientId: GOOGLE_CLIENT_ID });
+        if (!cancelled) setStatus("ready");
+      } catch {
+        if (!cancelled) setStatus("unavailable");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const nativeSignIn = useCallback(async () => {
+    setBusy(true);
+    try {
+      const result = await GoogleSignIn.signIn();
+      await submitIdToken(result.idToken);
+    } catch (err) {
+      if (err?.message && !/cancel/i.test(err.message)) {
+        showToast("Google Sign-In Failed", err.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [submitIdToken, showToast]);
+
+  useEffect(() => {
+    if (IS_NATIVE) return;
     let cancelled = false;
 
     (async () => {
@@ -131,17 +182,19 @@ function GoogleLoginPanel({ authMode, setAuthMode }) {
         aria-busy={busy ? "true" : "false"}
         ref={containerRef}
       >
-        {status !== "ready" && (
+        {(IS_NATIVE || status !== "ready") && (
           <button
             id="google-signin-btn"
             className="btn google-btn"
-            disabled={status === "loading"}
+            disabled={status === "loading" || busy}
             onClick={() => {
               if (status === "unavailable") {
                 showToast(
                   "Google Sign-In unavailable",
                   "Google's sign-in service could not be loaded. Please sign in with your email and password, or disable any script blocker and reload."
                 );
+              } else if (IS_NATIVE && status === "ready") {
+                nativeSignIn();
               }
             }}
           >
@@ -164,7 +217,11 @@ function GoogleLoginPanel({ authMode, setAuthMode }) {
               />
             </svg>
             <span id="google-signin-btn-label">
-              {status === "unavailable" ? "Google Sign-In unavailable" : "Loading Google Sign-In…"}
+              {status === "unavailable"
+                ? "Google Sign-In unavailable"
+                : status === "ready"
+                  ? "Sign in with Google"
+                  : "Loading Google Sign-In…"}
             </span>
           </button>
         )}
