@@ -59,5 +59,13 @@ frontend_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 if os.path.exists(frontend_path):
     app.mount("/", StaticFiles(directory=frontend_path, html=True), name="frontend")
 
-# Standard AWS Lambda monolithic handler (fallback option)
-handler = Mangum(app)
+_asgi_handler = Mangum(app)
+
+def handler(event, context):
+    # A scheduled EventBridge ping (see infra/keep_warm.py) invokes the Lambda directly with
+    # this marker instead of a real API Gateway event, purely to keep an execution environment
+    # alive so real requests never pay the ~1.5s cold-start Init Duration. Short-circuiting here,
+    # before Mangum, avoids having to hand-craft a fake API Gateway v2 event that Mangum accepts.
+    if event.get("source") == "flexiwork.keep-warm":
+        return {"warm": True}
+    return _asgi_handler(event, context)

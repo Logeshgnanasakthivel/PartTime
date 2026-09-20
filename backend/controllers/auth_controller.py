@@ -1,5 +1,6 @@
 import os
 import secrets
+import time
 import boto3
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
@@ -22,6 +23,38 @@ from backend.utils.serializers import sanitize_user
 MAX_OTP_ATTEMPTS = 5
 
 
+class _CachedCertsRequest:
+    """Wraps google_requests.Request to cache Google's public-certs response in memory.
+
+    verify_oauth2_token otherwise re-fetches these certs over the network on every single call -
+    a real ~100-300ms tax on every login, cold start or not - even though Google only rotates
+    them every several hours. Reused across warm Lambda invocations since it's built once at
+    module scope. (An earlier attempt used the `cachecontrol` library for this, but its
+    __init__.py reads its own package metadata via importlib at import time, which the
+    `slim: true` Lambda packaging setting strips out - broke the whole API in production.)
+    """
+
+    _TTL_SECONDS = 3600
+
+    def __init__(self):
+        self._inner = google_requests.Request()
+        self._cache = {}  # url -> (response, fetched_at)
+
+    def __call__(self, url, method="GET", body=None, headers=None, timeout=120, **kwargs):
+        cacheable = method == "GET" and body is None
+        if cacheable:
+            cached = self._cache.get(url)
+            if cached and (time.time() - cached[1]) < self._TTL_SECONDS:
+                return cached[0]
+        response = self._inner(url, method=method, body=body, headers=headers, timeout=timeout, **kwargs)
+        if cacheable:
+            self._cache[url] = (response, time.time())
+        return response
+
+
+_google_certs_request = _CachedCertsRequest()
+
+
 def _find_user_by_email(email: str):
     # Indexed GSI query instead of a full table scan - the only table-wide lookup
     # on `users` that isn't already by primary key.
@@ -38,7 +71,7 @@ class AuthController:
 
         try:
             idinfo = google_id_token.verify_oauth2_token(
-                credential, google_requests.Request(), GOOGLE_CLIENT_ID
+                credential, _google_certs_request, GOOGLE_CLIENT_ID
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=f"Invalid Google credential: {str(e)}")

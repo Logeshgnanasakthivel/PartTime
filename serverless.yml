@@ -6,6 +6,7 @@ plugins:
 custom:
   pythonRequirements:
     dockerizePip: false
+    slim: true
     pipCmdExtraArgs:
       - "--platform"
       - "manylinux2014_x86_64"
@@ -16,12 +17,38 @@ custom:
       - "--abi"
       - "cp310"
       - "--only-binary=:all:"
+    # boto3/botocore/s3transfer are already preinstalled in the Lambda Python 3.10 runtime -
+    # bundling them again wasted ~22MB of every deploy for nothing.
+    noDeploy:
+      - boto3
+      - botocore
+      - s3transfer
+
+package:
+  patterns:
+    # Serverless has no default exclude list - without this it zips up the entire project
+    # directory, which is how a 73MB package happened (89MB of that was .venv/ alone).
+    - '!.venv/**'
+    - '!node_modules/**'
+    - '!tests/**'
+    - '!frontend/**'
+    - '!frontend-react/**'
+    - '!.git/**'
+    - '!.claude/**'
+    - '!data/**'
+    - '!.serverless/**'
+    - '!s3-backup-*/**'
+    - '!*.log'
+    - '!.gitignore'
+    - '!README*'
+    - '!CHANGELOG.md'
+    - '!PROJECT_SUMMARY.md'
 
 
 provider:
   name: aws
   runtime: python3.10
-  region: us-east-1
+  region: ap-south-1
   stage: dev
   environment:
     JWT_SECRET_KEY: ${env:JWT_SECRET_KEY}
@@ -40,7 +67,7 @@ provider:
             - dynamodb:PutItem
             - dynamodb:UpdateItem
             - dynamodb:DeleteItem
-          Resource: "arn:aws:dynamodb:us-east-1:*:table/*"
+          Resource: "arn:aws:dynamodb:ap-south-1:*:table/*"
         - Effect: Allow
           Action:
             - sns:Publish
@@ -51,6 +78,12 @@ functions:
     handler: backend.main.handler
     events:
       - httpApi: '*' # Routes all incoming HTTP requests to FastAPI
+      - schedule:
+          # Keeps one execution environment warm so real requests (login, Google auth, ...)
+          # don't pay the ~1.5s cold-start Init Duration. Costs a few cents/month at this rate.
+          rate: rate(5 minutes)
+          input:
+            source: flexiwork.keep-warm
 
 resources:
   Resources:
