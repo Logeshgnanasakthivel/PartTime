@@ -38,6 +38,8 @@ package:
     - '!data/**'
     - '!.serverless/**'
     - '!s3-backup-*/**'
+    - '!venture/**'
+    - '!skyvas-website/**'
     - '!*.log'
     - '!.gitignore'
     - '!README*'
