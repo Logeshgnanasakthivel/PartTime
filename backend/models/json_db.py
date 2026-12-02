@@ -4,6 +4,7 @@ import uuid
 import threading
 from typing import Dict, List, Any, Optional, Tuple
 
+from backend.models.errors import DuplicateKeyError
 from backend.models.pagination import encode_cursor, decode_cursor
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
@@ -64,6 +65,34 @@ class JSONDatabase:
             self._save_collection(collection)
             return doc_copy["id"]
 
+    def insert_if_absent(self, collection: str, document: Dict[str, Any]) -> str:
+        # Same contract as DynamoDBDatabase.insert_if_absent; the lock makes check+write atomic.
+        if not document.get("id"):
+            raise ValueError("insert_if_absent requires a caller-chosen 'id'")
+        with self.lock:
+            coll_data = self._get_collection(collection)
+            if any(doc.get("id") == document["id"] for doc in coll_data):
+                raise DuplicateKeyError(document["id"])
+            coll_data.append(dict(document))
+            self._save_collection(collection)
+            return document["id"]
+
+    def update_if(
+        self,
+        collection: str,
+        doc_id: str,
+        expected: Dict[str, Any],
+        update_data: Dict[str, Any],
+    ) -> bool:
+        with self.lock:
+            coll_data = self._get_collection(collection)
+            doc = next((d for d in coll_data if d.get("id") == doc_id), None)
+            if doc is None or any(doc.get(k) != v for k, v in expected.items()):
+                return False
+            doc.update(update_data)
+            self._save_collection(collection)
+            return True
+
     def find_all(self, collection: str, query: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         with self.lock:
             coll_data = self._get_collection(collection)
@@ -101,13 +130,19 @@ class JSONDatabase:
         limit: int = 20,
         cursor: Optional[str] = None,
         ascending: bool = False,
+        range_field: Optional[str] = None,
+        range_value: Any = None,
     ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
         # index_name is a DynamoDB-only concept - the JSON store just filters the flat
         # list in memory, but sorts by the same field the real GSI would use as its sort
         # key so pagination order matches what DynamoDB would return.
         with self.lock:
             coll_data = self._get_collection(collection)
-            matches = [dict(doc) for doc in coll_data if doc.get(key_field) == key_value]
+            matches = [
+                dict(doc) for doc in coll_data
+                if doc.get(key_field) == key_value
+                and (range_field is None or doc.get(range_field) == range_value)
+            ]
 
         if sort_field:
             matches.sort(key=lambda d: d.get(sort_field, ""), reverse=not ascending)

@@ -20,12 +20,14 @@ class RatingController:
         # Determine the employee's ID in this application
         employee_id = rating_data.target_user_id if rating_data.role == "employee" else current_user["id"]
 
-        # Check if application exists and is accepted - indexed query on the same GSI
-        # apply_to_job's own duplicate-check uses, instead of a full table scan.
+        # Check if application exists and is accepted - exact-key query on the GSI
+        # (job_id + employee_id). The old version loaded up to 1000 applications and missed
+        # the record entirely if a job had more than that.
         job_apps, _ = db.query_by_index(
-            "applications", "applications-by-job", "job_id", rating_data.job_id, limit=1000
+            "applications", "applications-by-job", "job_id", rating_data.job_id,
+            range_field="employee_id", range_value=employee_id, limit=1
         )
-        app_record = next((a for a in job_apps if a["employee_id"] == employee_id), None)
+        app_record = job_apps[0] if job_apps else None
         if not app_record:
             raise HTTPException(status_code=400, detail="No application found for this job and user combination")
 

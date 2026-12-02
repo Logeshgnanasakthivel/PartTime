@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List
 from datetime import datetime
+from typing import Literal
 
 class UserBase(BaseModel):
     name: str
@@ -68,7 +69,8 @@ class ApplicationCreate(BaseModel):
     job_id: str
 
 class ApplicationUpdate(BaseModel):
-    status: str # accepted, rejected
+    # Anything else is rejected with a 422 before reaching the controller.
+    status: Literal["accepted", "rejected"]
 
 class ChatMessageCreate(BaseModel):
     job_id: str

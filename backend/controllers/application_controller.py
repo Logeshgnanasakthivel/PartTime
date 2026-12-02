@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Optional
 from fastapi import HTTPException
 from backend.models.db import db
+from backend.models.errors import DuplicateKeyError
+from backend.models.application_status import ApplicationStatus, application_id, can_transition
 from backend.controllers.profile_controller import ProfileController
 from backend.utils.serializers import sanitize_user
 
@@ -25,21 +27,31 @@ class ApplicationController:
         if job["employer_id"] == current_user["id"]:
             raise HTTPException(status_code=400, detail="You cannot apply to your own job post")
             
-        existing_apps, _ = db.query_by_index(
-            "applications", "applications-by-job", "job_id", job_id, limit=1000
+        # Applications created before deterministic ids have random ids, so look for those with
+        # a single exact-key query on the GSI (job_id + employee_id) - no longer loads every
+        # application for the job.
+        existing, _ = db.query_by_index(
+            "applications", "applications-by-job", "job_id", job_id,
+            range_field="employee_id", range_value=current_user["id"], limit=1
         )
-        if any(a["employee_id"] == current_user["id"] for a in existing_apps):
+        if existing:
             raise HTTPException(status_code=400, detail="You have already applied to this job")
-            
-        app_id = db.insert("applications", {
-            "job_id": job_id,
-            "employee_id": current_user["id"],
-            "status": "pending",
-            "employee_rated": False,
-            "employer_rated": False,
-            "created_at": datetime.utcnow().isoformat()
-        })
-        
+
+        # The deterministic id + conditional insert closes the race where two quick taps
+        # both pass the check above and create two applications.
+        try:
+            app_id = db.insert_if_absent("applications", {
+                "id": application_id(job_id, current_user["id"]),
+                "job_id": job_id,
+                "employee_id": current_user["id"],
+                "status": ApplicationStatus.PENDING.value,
+                "employee_rated": False,
+                "employer_rated": False,
+                "created_at": datetime.utcnow().isoformat()
+            })
+        except DuplicateKeyError:
+            raise HTTPException(status_code=400, detail="You have already applied to this job")
+
         return {"message": "Application submitted successfully", "application_id": app_id}
 
     @staticmethod
@@ -111,5 +123,18 @@ class ApplicationController:
         if job["employer_id"] != current_user["id"]:
             raise HTTPException(status_code=403, detail="Only the employer can update application status")
             
-        db.update_one("applications", {"id": app_id}, {"status": status})
+        current_status = app.get("status")
+        if not can_transition(current_status, status):
+            raise HTTPException(
+                status_code=409,
+                detail=f"This application is already {current_status} and can't be changed to {status}."
+            )
+
+        # Conditional write: only succeeds if the status is still what we just read, so an
+        # accept and a reject clicked at the same time can't both win.
+        if not db.update_if("applications", app_id, {"status": current_status}, {"status": status}):
+            raise HTTPException(
+                status_code=409,
+                detail="This application was just updated by another request. Please refresh."
+            )
         return {"message": f"Application status updated to {status}"}

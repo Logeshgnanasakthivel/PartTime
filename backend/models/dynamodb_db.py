@@ -5,6 +5,9 @@ from boto3.dynamodb.conditions import Attr, Key
 from decimal import Decimal
 from typing import Dict, List, Any, Optional, Tuple
 
+from botocore.exceptions import ClientError
+
+from backend.models.errors import DuplicateKeyError
 from backend.models.pagination import encode_cursor, decode_cursor
 
 # AWS DynamoDB Resource Setup
@@ -50,6 +53,61 @@ class DynamoDBDatabase:
         dynamo_item = float_to_decimal(doc_copy)
         table.put_item(Item=dynamo_item)
         return doc_copy["id"]
+
+    def insert_if_absent(self, collection: str, document: Dict[str, Any]) -> str:
+        """
+        Atomically insert a document whose id is chosen by the caller, failing if that id is
+        already taken. DynamoDB evaluates the condition and the write as one operation, so two
+        concurrent requests can never both succeed (unlike a read-then-insert check).
+        """
+        if not document.get("id"):
+            raise ValueError("insert_if_absent requires a caller-chosen 'id'")
+        table = self._get_table(collection)
+        try:
+            table.put_item(
+                Item=float_to_decimal(dict(document)),
+                ConditionExpression="attribute_not_exists(id)",
+            )
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                raise DuplicateKeyError(document["id"]) from e
+            raise
+        return document["id"]
+
+    def update_if(
+        self,
+        collection: str,
+        doc_id: str,
+        expected: Dict[str, Any],
+        update_data: Dict[str, Any],
+    ) -> bool:
+        """
+        Update a document only if its current fields equal `expected`, atomically.
+        Returns False (and writes nothing) when the document is missing or has changed.
+        """
+        table = self._get_table(collection)
+        names, values, sets, conds = {}, {}, [], ["attribute_exists(id)"]
+        for i, (k, v) in enumerate(float_to_decimal(update_data).items()):
+            names[f"#u{i}"] = k
+            values[f":u{i}"] = v
+            sets.append(f"#u{i} = :u{i}")
+        for i, (k, v) in enumerate(float_to_decimal(expected).items()):
+            names[f"#c{i}"] = k
+            values[f":c{i}"] = v
+            conds.append(f"#c{i} = :c{i}")
+        try:
+            table.update_item(
+                Key={"id": doc_id},
+                UpdateExpression="SET " + ", ".join(sets),
+                ConditionExpression=" AND ".join(conds),
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
+            )
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
 
     def find_all(self, collection: str, query: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         table = self._get_table(collection)
@@ -114,11 +172,18 @@ class DynamoDBDatabase:
         limit: int = 20,
         cursor: Optional[str] = None,
         ascending: bool = False,
+        range_field: Optional[str] = None,
+        range_value: Any = None,
     ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        # range_field/range_value: optional exact match on the index's sort key, turning a
+        # "load every item for this key, then filter in Python" into a single-item lookup.
         table = self._get_table(collection)
+        key_cond = Key(key_field).eq(float_to_decimal(key_value))
+        if range_field is not None:
+            key_cond = key_cond & Key(range_field).eq(float_to_decimal(range_value))
         kwargs = {
             "IndexName": index_name,
-            "KeyConditionExpression": Key(key_field).eq(float_to_decimal(key_value)),
+            "KeyConditionExpression": key_cond,
             "Limit": limit,
             "ScanIndexForward": ascending,
         }
